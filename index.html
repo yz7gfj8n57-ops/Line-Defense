@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#9aa392" />
+  <title>Strich-Verteidigung</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <section class="stage-frame" aria-label="Spielfeld">
+      <!-- Main Game Canvas -->
+      <canvas id="game-canvas" width="360" height="640"></canvas>
+
+      <!-- Top HUD Overlay inside playfield (center left open for top spawn arrow) -->
+      <header id="hud" class="hud hidden">
+        <div class="hud-group">
+          <div class="hud-pill" title="Aktuelle Welle">
+            <span class="hud-label">WELLE</span>
+            <span id="hud-wave" class="hud-value">1</span>
+          </div>
+        </div>
+        <div class="hud-group">
+          <div class="hud-pill hud-pill--heart" title="Herz-Leben">
+            <span class="hud-icon" aria-hidden="true">♥</span>
+            <span id="hud-hp" class="hud-value">20/20</span>
+          </div>
+          <div class="hud-pill hud-pill--gold" title="Gold">
+            <span class="hud-icon hud-icon--gold" aria-hidden="true">●</span>
+            <span id="hud-gold" class="hud-value">0</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Wave Announcement Banner -->
+      <div id="wave-banner" class="wave-banner hidden" aria-live="polite">
+        <span id="wave-banner-text">WELLE 1</span>
+      </div>
+
+      <!-- Build Phase Wave Preview (Enemy Types & Dynamic Event) -->
+      <div id="wave-preview" class="wave-preview hidden" aria-live="polite">
+        <div id="wave-event-banner" class="wave-event-banner hidden"></div>
+        <div id="wave-enemy-chips" class="wave-enemy-chips"></div>
+      </div>
+
+      <!-- Build Phase Hint -->
+      <div id="build-hint" class="build-hint hidden">
+        Zeichne Mauern zum Schutz des Herzens
+      </div>
+
+      <!-- 4-Slot Stroke Palette Overlay (shown once >= 2 strokes unlocked) -->
+      <div id="stroke-palette" class="stroke-palette hidden" role="toolbar" aria-label="Strich-Palette">
+        <!-- Populated dynamically by ui.js -->
+      </div>
+
+      <!-- Bottom Build Controls Overlay inside playfield (left & right of heart) -->
+      <div id="build-controls" class="build-controls hidden">
+        <button id="btn-reset-walls" class="btn btn-secondary btn-overlay" type="button" title="Alle gezeichneten Linien löschen">
+          <span class="btn-icon" aria-hidden="true">↺</span>
+          <span>Reset</span>
+        </button>
+        <button id="btn-start-wave" class="btn btn-primary btn-overlay" type="button">
+          <span>Welle starten</span>
+          <span class="btn-icon" aria-hidden="true">▶</span>
+        </button>
+      </div>
+
+      <!-- Wave Enemy Counter Overlay (bottom-right corner during wave) -->
+      <div id="wave-status" class="wave-status hidden">
+        <span class="wave-status-dot" aria-hidden="true"></span>
+        <span id="wave-enemies-left">Gegner: 0</span>
+      </div>
+
+      <!-- Main Menu & Permanent Shop Overlay -->
+      <div id="menu-overlay" class="overlay">
+        <div class="card card--menu">
+          <div class="menu-header">
+            <div class="menu-heart-mark" aria-hidden="true">♥</div>
+            <h1 class="game-title">STRICH<br />VERTEIDIGUNG</h1>
+            <p class="menu-subtitle">Zeichne Mauern. Halte die Pixel auf.</p>
+          </div>
+
+          <div class="stats-row">
+            <div class="stat-box">
+              <span class="stat-label">GOLD</span>
+              <span id="menu-gold" class="stat-value stat-value--gold">0</span>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">REKORD</span>
+              <span id="menu-best-wave" class="stat-value">Welle 0</span>
+            </div>
+          </div>
+
+          <div class="shop-section">
+            <h2 class="section-title">Permanente Upgrades</h2>
+            <div id="permanent-upgrades-list" class="upgrade-list">
+              <!-- Populated by ui.js -->
+            </div>
+          </div>
+
+          <button id="btn-start-run" class="btn btn-primary btn-block btn-lg" type="button">
+            Neuen Run starten
+          </button>
+        </div>
+      </div>
+
+      <!-- Between-Wave Roguelike Upgrade Overlay -->
+      <div id="upgrade-overlay" class="overlay hidden">
+        <div class="card card--upgrade">
+          <span id="upgrade-wave-cleared" class="badge">Welle 1 geschafft!</span>
+          <h2 class="overlay-title">Wähle ein Upgrade</h2>
+          <p id="upgrade-gold-earned" class="gold-earned">+15 Gold erhalten</p>
+          <div id="run-upgrade-choices" class="run-upgrade-grid">
+            <!-- 2 upgrade cards populated by ui.js -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
+      <div id="gameover-overlay" class="overlay overlay--transparent hidden">
+        <div class="gameover-content">
+          <h2 class="gameover-title">GAME OVER</h2>
+          <div class="card card--gameover">
+            <div class="stats-row">
+              <div class="stat-box">
+                <span class="stat-label">ERREICHTE WELLE</span>
+                <span id="go-wave" class="stat-value">1</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-label">RUN-GOLD</span>
+                <span id="go-run-gold" class="stat-value stat-value--gold">+0</span>
+              </div>
+            </div>
+            <p class="go-total-gold">
+              Gesamt-Gold: <strong id="go-total-gold">0</strong>
+            </p>
+            <div class="gameover-actions">
+              <button id="btn-retry-run" class="btn btn-primary btn-block" type="button">
+                Nochmal spielen
+              </button>
+              <button id="btn-open-shop" class="btn btn-secondary btn-block" type="button">
+                Shop &amp; Menü
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="js/game.js"></script>
+</body>
+</html>
