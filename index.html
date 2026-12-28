@@ -46,7 +46,7 @@
       <div id="boss-hud" class="boss-hud hidden" aria-live="polite">
         <div class="boss-hud-row">
           <span id="boss-hud-name" class="boss-hud-name">DER KOLOSS</span>
-          <span id="boss-hud-hp" class="boss-hud-hp">78/78</span>
+          <span id="boss-hud-hp" class="boss-hud-hp">218/218</span>
         </div>
         <div class="boss-hud-track">
           <div id="boss-hud-fill" class="boss-hud-fill"></div>
@@ -76,9 +76,9 @@
 
       <!-- Bottom Build Controls Overlay inside playfield (left & right of heart) -->
       <div id="build-controls" class="build-controls hidden">
-        <button id="btn-reset-walls" class="btn btn-secondary btn-overlay" type="button" title="Alle gezeichneten Linien löschen">
-          <span class="btn-icon" aria-hidden="true">↺</span>
-          <span id="btn-reset-label">Reset</span>
+        <button id="btn-reset-walls" class="btn btn-secondary btn-overlay" type="button" title="Letzte Linie rückgängig">
+          <span class="btn-icon" aria-hidden="true">↶</span>
+          <span id="btn-reset-label">Zurück</span>
         </button>
         <button id="btn-start-wave" class="btn btn-primary btn-overlay" type="button">
           <span id="btn-start-wave-label">Welle starten</span>
@@ -109,8 +109,11 @@
       <!-- Clean Main Menu (Title + START / SHOP / SETTINGS) -->
       <div id="menu-overlay" class="overlay overlay--solid hidden">
         <div class="card card--menu">
+          <div class="lcd-status-strip" aria-hidden="true">
+            <span class="lcd-status-item">BAT [|||]</span>
+            <span class="lcd-status-item">VER 1.0</span>
+          </div>
           <div class="menu-header">
-            <div class="lcd-brand-bar" aria-hidden="true">LCD DEFENSE SYS</div>
             <div class="pixel-heart-emblem" aria-hidden="true"></div>
             <h1 class="game-title">STRICH<br />VERTEIDIGUNG</h1>
             <p id="menu-subtitle" class="menu-subtitle">Zeichne Mauern. Halte die Pixel auf.</p>

@@ -230,7 +230,7 @@ export class EntityManager {
   }
 
   spawnImpactParticles(x, y, color, count = 4, speedBoost = 1) {
-    if (this.particles.length > 210) return;
+    if (this.particles.length > 220) return;
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = (22 + Math.random() * 52) * speedBoost;
@@ -239,10 +239,94 @@ export class EntityManager {
         y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
+        gravity: 0,
         life: 0.22 + Math.random() * 0.2,
         maxLife: 0.42,
         size: 2 + Math.random() * 2,
         color,
+      });
+    }
+  }
+
+  /**
+   * Weighty 2×2 & 3×3 px drawing crumbs, sparks & droplets emitted directly at the cursor/finger.
+   */
+  spawnDrawParticles(x, y, wallTypeKey) {
+    if (this.particles.length > 340) return;
+
+    let palette;
+    let count = 5;
+    let gravity = 215;
+    let vyBias = -38;
+    let spreadSpeed = 58;
+    let lifeBase = 0.30;
+
+    if (wallTypeKey === 'steel') {
+      palette = ['#e6eff5', '#9aa8b5', '#ffffff', '#637380'];
+      count = 6;
+      gravity = 240;
+      vyBias = -46;
+      spreadSpeed = 72;
+      lifeBase = 0.28;
+    } else if (wallTypeKey === 'fire') {
+      palette = ['#ff731d', '#ffe852', '#d93814', '#fff599'];
+      count = 5;
+      gravity = -145; // punchy rising sparks!
+      vyBias = -42;
+      spreadSpeed = 44;
+      lifeBase = 0.36;
+    } else if (wallTypeKey === 'lightning') {
+      palette = ['#5ceeff', '#fff466', '#ffffff', '#38d9ff'];
+      count = 5;
+      gravity = 0;
+      vyBias = 0;
+      spreadSpeed = 92;
+      lifeBase = 0.19;
+    } else if (wallTypeKey === 'oil') {
+      palette = ['#2b2016', '#5e4229', '#162014', '#7a5a3c'];
+      count = 5;
+      gravity = 185;
+      vyBias = -26;
+      spreadSpeed = 44;
+      lifeBase = 0.28;
+    } else if (wallTypeKey === 'acid') {
+      palette = ['#4de036', '#b8ff7a', '#2c8a1f', '#82ff59'];
+      count = 5;
+      gravity = 185;
+      vyBias = -30;
+      spreadSpeed = 48;
+      lifeBase = 0.30;
+    } else if (wallTypeKey === 'poison') {
+      palette = ['#9b3bd1', '#df9eff', '#5b1e82', '#c46bff'];
+      count = 5;
+      gravity = 175;
+      vyBias = -28;
+      spreadSpeed = 46;
+      lifeBase = 0.30;
+    } else {
+      // Standard LCD stone wall crumbs — heavy tactile masonry chips
+      palette = ['#384830', '#162014', '#6b7d5e', '#4c5e42'];
+      count = 6;
+      gravity = 230;
+      vyBias = -42;
+      spreadSpeed = 62;
+      lifeBase = 0.31;
+    }
+
+    for (let i = 0; i < count; i++) {
+      const vx = (Math.random() * 2 - 1) * spreadSpeed;
+      const vy = vyBias + (Math.random() * 2 - 1) * (spreadSpeed * 0.72);
+      const life = lifeBase + Math.random() * 0.16;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 6,
+        y: y + (Math.random() - 0.5) * 6,
+        vx,
+        vy,
+        gravity,
+        life,
+        maxLife: life,
+        size: Math.random() < 0.42 ? 3 : 2,
+        color: palette[Math.floor(Math.random() * palette.length)],
       });
     }
   }
@@ -339,6 +423,8 @@ export class EntityManager {
       acidFlash: 0,
       oilWearCooldown: 0,
       fireWearCooldown: 0,
+      acidWearCooldown: 0,
+      poisonWearCooldown: 0,
       shockCooldown: 0,
       fireburstCooldown: 0,
       sparkCooldown: Math.random() * 0.2,
@@ -1074,6 +1160,8 @@ export class EntityManager {
       if (e.chewTimer > 0) e.chewTimer = Math.max(0, e.chewTimer - dt);
       if (e.oilWearCooldown > 0) e.oilWearCooldown = Math.max(0, e.oilWearCooldown - dt);
       if (e.fireWearCooldown > 0) e.fireWearCooldown = Math.max(0, e.fireWearCooldown - dt);
+      if (e.acidWearCooldown > 0) e.acidWearCooldown = Math.max(0, e.acidWearCooldown - dt);
+      if (e.poisonWearCooldown > 0) e.poisonWearCooldown = Math.max(0, e.poisonWearCooldown - dt);
       if (e.shockCooldown > 0) e.shockCooldown = Math.max(0, e.shockCooldown - dt);
       if (e.fireburstCooldown > 0) e.fireburstCooldown = Math.max(0, e.fireburstCooldown - dt);
       if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
@@ -1294,6 +1382,36 @@ export class EntityManager {
             pendingSpawns
           );
           if (e.dead) continue;
+        } else if (surf === SURFACE_IDS.ACID) {
+          // Walkable Säure line: deals NO direct damage — strictly corrodes/weakens enemies
+          // (+50 % damage taken from walls/fire/poison/lightning; leaves Acid Puddle on death)
+          e.corroded = true;
+          e.acidFlash = 0.7;
+          if (e.acidWearCooldown <= 0) {
+            grid.wearSurfaceCell(cx, cy, SURFACE_IDS.ACID, 1);
+            e.acidWearCooldown = 0.22;
+          }
+          // Synergy Feuer + Säure (Säure-Verpuffung): burning enemy crossing Acid detonates it!
+          if (e.burnTimer > 0 || e.burnPermanent) {
+            grid.wearSurfaceCell(cx, cy, SURFACE_IDS.ACID, 99);
+            this.triggerAcidBlast(e.x, e.y, grid, mods, pendingSpawns, 0);
+            if (e.dead) continue;
+          } else if (e.sparkCooldown <= 0) {
+            this.spawnImpactParticles(e.x, e.y, '#62eb46', 2, 0.55);
+            e.sparkCooldown = 0.22;
+          }
+        } else if (surf === SURFACE_IDS.POISON) {
+          // Walkable Gift line: poisons enemy (contagious DoT) without blocking; wears down on passage
+          e.poisonTimer = Math.max(e.poisonTimer, poisonDef.poisonDuration);
+          e.hasBeenPoisoned = true;
+          if (e.poisonWearCooldown <= 0) {
+            grid.wearSurfaceCell(cx, cy, SURFACE_IDS.POISON, 1);
+            e.poisonWearCooldown = 0.22;
+          }
+          if (e.sparkCooldown <= 0) {
+            this.spawnImpactParticles(e.x, e.y, '#c46bff', 2, 0.55);
+            e.sparkCooldown = 0.22;
+          }
         } else if (surf === SURFACE_IDS.ACID_PUDDLE) {
           // Säure-Pfütze: corrodes further enemies + light acid DoT
           e.corroded = true;
@@ -1663,10 +1781,15 @@ export class EntityManager {
         this.particles.splice(i, 1);
         continue;
       }
+      if (p.gravity) {
+        p.vy += p.gravity * dt;
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vx *= 0.92;
-      p.vy *= 0.92;
+      p.vx *= 0.93;
+      if (!p.gravity) {
+        p.vy *= 0.92;
+      }
     }
   }
 

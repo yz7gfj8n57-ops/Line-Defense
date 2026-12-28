@@ -148,7 +148,7 @@ export class UIController {
     this.btnPauseRestart.addEventListener('click', () => this.handlers.onRetryRun());
     this.btnPauseMenu.addEventListener('click', () => this.handlers.onOpenMenu());
 
-    this.btnResetWalls.addEventListener('click', () => this.handlers.onResetWalls());
+    this.btnResetWalls.addEventListener('click', () => this.handlers.onUndoStroke());
     this.btnStartWave.addEventListener('click', () => this.handlers.onStartWave());
 
     this.btnStartRun.addEventListener('click', () => this.handlers.onStartRun());
@@ -362,7 +362,7 @@ export class UIController {
         : '–';
   }
 
-  updateBossHUD(boss, fallbackDef = null) {
+  updateBossHUD(boss, fallbackDef = null, hpScale = 1) {
     if (!boss && !fallbackDef) {
       this.bossHud.classList.add('hidden');
       return;
@@ -370,8 +370,11 @@ export class UIController {
 
     const bossId = boss?.bossId || fallbackDef?.id;
     const name = bossId ? t(`boss.${bossId}.label`) : t('enemy.boss');
-    const hp = boss ? Math.max(0, Math.ceil(boss.hp)) : fallbackDef?.hp || 1;
-    const maxHp = boss ? Math.max(1, Math.ceil(boss.maxHp)) : fallbackDef?.hp || 1;
+    const scaledFallbackHp = fallbackDef
+      ? Math.max(1, Math.round(fallbackDef.hp * hpScale))
+      : 1;
+    const hp = boss ? Math.max(0, Math.ceil(boss.hp)) : scaledFallbackHp;
+    const maxHp = boss ? Math.max(1, Math.ceil(boss.maxHp)) : scaledFallbackHp;
     const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
 
     this.bossHud.classList.remove('hidden');
@@ -396,8 +399,8 @@ export class UIController {
     this.hudGold.textContent = String(state.meta.gold);
   }
 
-  updateBuildButtons(hasDrawing) {
-    this.btnResetWalls.disabled = !hasDrawing;
+  updateBuildButtons(canUndo) {
+    this.btnResetWalls.disabled = !canUndo;
   }
 
   hideBuildHint() {

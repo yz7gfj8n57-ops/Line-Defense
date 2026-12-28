@@ -1,26 +1,36 @@
 // ============================================================================
-// Animierter Retro-LCD Pixel-Übergang (~390 ms) bei Screen-Wechseln
+// Animierter Retro-LCD Pixel-Übergang (~380 ms, feines zufälliges Pixel-Rauschen)
 // ============================================================================
 
-const LCD_SHADES = ['#a8b896', '#879978', '#384830', '#162014'];
-const BLOCK_STEPS_IN = [6, 12, 20, 32, 46];
-const BLOCK_STEPS_OUT = [46, 32, 20, 12, 6];
+// 4 klassische LCD-Grüntöne als [R, G, B] für blitzschnelles ImageData-Static-Rauschen
+const LCD_SHADES_RGB = [
+  [168, 184, 150], // #a8b896 (hellstes LCD-Grün)
+  [135, 153, 120], // #879978 (mittel-hell)
+  [56, 72, 48],    // #384830 (dunkelgrün)
+  [22, 32, 20],    // #162014 (tiefstes LCD-Schwarzgrün)
+];
+
+// Deutlich feinere Pixelblöcke (max 10 px statt 20 px)
+const BLOCK_STEPS_IN = [2, 4, 6, 8, 10];
+const BLOCK_STEPS_OUT = [10, 8, 6, 4, 2];
 
 export class PixelTransition {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    this.offscreen = document.createElement('canvas');
+    this.offCtx = this.offscreen.getContext('2d');
     this.active = false;
     this.rafId = null;
   }
 
   /**
-   * Plays a snappy ~390 ms pixelation dissolve:
-   * 0..195 ms: screen pixelates into increasingly coarse LCD blocks
-   * 195 ms: executes `onMidpoint()` cleanly under full pixelation
-   * 195..390 ms: resolves back down to crisp sharp UI
+   * Plays a snappy ~380 ms fine random LCD pixel-noise dissolve:
+   * 0..190 ms: screen bursts into fine random 4-shade LCD static noise
+   * 190 ms: executes `onMidpoint()` cleanly under full pixel static
+   * 190..380 ms: static noise clears sharply onto the new screen
    */
-  play(onMidpoint, durationMs = 390) {
+  play(onMidpoint, durationMs = 380) {
     if (!this.canvas || !this.ctx) {
       if (onMidpoint) onMidpoint();
       return;
@@ -41,18 +51,19 @@ export class PixelTransition {
     this.active = true;
     const startTime = performance.now();
     let swapped = false;
-    const seed = (Math.random() * 1000) | 0;
+    let frameCounter = ((Math.random() * 0x7fffffff) | 0) ^ 0x5bd1e995;
 
     const tick = (now) => {
-      const elapsed = now - startTime;
-      const p = Math.min(1, elapsed / durationMs);
+      const elapsed = Math.max(0, now - startTime);
+      const p = Math.max(0, Math.min(1, elapsed / durationMs));
 
       if (p >= 0.5 && !swapped) {
         swapped = true;
         if (onMidpoint) onMidpoint();
       }
 
-      this.drawFrame(w, h, p, seed);
+      frameCounter = (frameCounter + 1) | 0;
+      this.drawFrame(w, h, p, frameCounter);
 
       if (p < 1) {
         this.rafId = requestAnimationFrame(tick);
@@ -67,42 +78,61 @@ export class PixelTransition {
     this.rafId = requestAnimationFrame(tick);
   }
 
-  drawFrame(w, h, p, seed) {
+  drawFrame(w, h, p, frameSeed) {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, w, h);
     ctx.imageSmoothingEnabled = false;
 
     const inPhase = p < 0.5;
-    const localT = inPhase ? p * 2 : (p - 0.5) * 2; // 0 -> 1 inside each half
+    const localT = Math.max(0, Math.min(1, inPhase ? p * 2 : (p - 0.5) * 2));
 
-    // Step through discrete retro pixel block sizes
     const steps = inPhase ? BLOCK_STEPS_IN : BLOCK_STEPS_OUT;
-    const stepIdx = Math.min(steps.length - 1, Math.floor(localT * steps.length));
-    const block = steps[stepIdx];
+    const stepIdx = Math.max(0, Math.min(steps.length - 1, Math.floor(localT * steps.length)));
+    const block = steps[stepIdx] || 4;
 
-    // Coverage ramps cleanly from 0 -> 1.05 (solid at peak) -> 0
-    const coverage = inPhase ? Math.min(1, localT * 1.18) : Math.max(0, 1 - localT * 1.12);
+    // Smoothly ramp static density up to 100% around midpoint, then clear out
+    const coverage = inPhase
+      ? Math.min(1, Math.pow(localT, 0.85) * 1.18)
+      : Math.max(0, 1 - Math.pow(localT, 0.9) * 1.14);
     if (coverage <= 0.01) return;
 
-    const cols = Math.ceil(w / block);
-    const rows = Math.ceil(h / block);
+    const cols = Math.max(1, Math.ceil(w / block));
+    const rows = Math.max(1, Math.ceil(h / block));
 
-    for (let r = 0; r < rows; r++) {
-      const y = r * block;
-      for (let c = 0; c < cols; c++) {
-        // Deterministic Bayer-like retro dither hash so pixels dissolve evenly across screen
-        const hash = (((c * 37 + r * 73 + seed) ^ (c * r * 13)) & 31) / 31;
-        if (hash > coverage) continue;
-
-        // Near peak, bias toward deeper LCD greens for a snappy Game-Boy screen-wipe feel
-        const shadeBias = coverage > 0.85 ? 2 : 0;
-        const shadeIdx = Math.min(
-          3,
-          Math.floor((((c + r + stepIdx + shadeBias) & 3) + (coverage > 0.7 ? 1 : 0)) % 4)
-        );
-        ctx.fillStyle = LCD_SHADES[shadeIdx];
-        ctx.fillRect(c * block, y, block, block);
-      }
+    if (this.offscreen.width !== cols || this.offscreen.height !== rows) {
+      this.offscreen.width = cols;
+      this.offscreen.height = rows;
     }
+
+    const img = this.offCtx.createImageData(cols, rows);
+    const data = img.data;
+    const total = cols * rows;
+    const threshold = Math.round(coverage * 255);
+
+    // Fast xorshift32 PRNG per frame for authentic uncorrelated LCD static noise
+    let rng = (frameSeed * 1664525 + 1013904223) | 0;
+    if (rng === 0) rng = 0x12345678;
+
+    for (let i = 0; i < total; i++) {
+      rng ^= rng << 13;
+      rng ^= rng >>> 17;
+      rng ^= rng << 5;
+
+      const p4 = i << 2;
+      if ((rng & 255) > threshold) {
+        data[p4 + 3] = 0;
+        continue;
+      }
+
+      // Uncorrelated random selection across all 4 classic LCD green shades
+      const shade = LCD_SHADES_RGB[(rng >>> 8) & 3];
+      data[p4] = shade[0];
+      data[p4 + 1] = shade[1];
+      data[p4 + 2] = shade[2];
+      data[p4 + 3] = 255;
+    }
+
+    this.offCtx.putImageData(img, 0, 0);
+    ctx.drawImage(this.offscreen, 0, 0, cols, rows, 0, 0, cols * block, rows * block);
   }
 }

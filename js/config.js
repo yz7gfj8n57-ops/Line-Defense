@@ -41,6 +41,8 @@ export const SURFACE_IDS = {
   BURNING_OIL: 5,
   ACID_PUDDLE: 6,
   LIGHTNING: 7,
+  ACID: 8,
+  POISON: 9,
 };
 
 // Erlaubter Korridor für die unzerstörbare Stahlmauer (y = 20 % bis 75 %)
@@ -113,17 +115,18 @@ export const WALL_TYPES = {
     color: '#43b82e',
     swatchColor: '#48c932',
     barColor: '#66eb4e',
-    solid: true,
+    solid: false,
+    surfaceId: SURFACE_IDS.ACID,
     diameterCells: 2,
     baseTank: 230,
-    hpMultiplier: 0.72, // Mittlere Mauer-HP
-    inkCostPerCell: 1.75,
+    baseCharges: 7, // Nutzt sich beim Durchschreiten ab
+    inkCostPerCell: 1.55,
     armorShredFraction: 0.16, // Dauerhafter HP-/Rüstungsbruch pro Kontakt
     armorShredMin: 1.2,
     corrodedDamageMult: 1.5, // +50 % mehr Schaden auf verätzte Gegner
     puddleDuration: 3.2, // ~3 Sek. Säure-Pfütze beim Tod verätzter Gegner
     puddleRadiusCells: 1,
-    puddleDps: 1.4, // Verätzt & leichter DoT in der Pfütze
+    puddleDps: 1.4, // Verätzt & leichter DoT auf Säure/Pfütze
     blastRadius: 34, // Feuer+Säure: Säure-Verpuffung
     blastDamage: 5.5,
   },
@@ -135,11 +138,12 @@ export const WALL_TYPES = {
     color: '#8f30c4',
     swatchColor: '#9b3bd1',
     barColor: '#c46bff',
-    solid: true,
+    solid: false,
+    surfaceId: SURFACE_IDS.POISON,
     diameterCells: 2,
     baseTank: 230,
-    hpMultiplier: 0.72, // Mittlere Mauer-HP
-    inkCostPerCell: 1.75,
+    baseCharges: 7, // Nutzt sich beim Durchschreiten ab
+    inkCostPerCell: 1.55,
     poisonDuration: 3.2, // Kurzer Gift-DoT
     poisonDps: 1.2,
     spreadRadius: 25, // Ansteckungsradius für nahe Nachbarn
@@ -203,6 +207,10 @@ export const RANDOM_START_ELEMENTS = ['oil', 'fire', 'acid', 'poison', 'lightnin
 export const ENEMY_BALANCE = {
   // Standard-Schwarm Mauerschaden (+35 % gegenüber 1.0)
   swarmWallDamage: 1.35,
+  // Boss-HP-Multiplikator (leicht anpassbar; 2.8x macht Welle-10-Koloss & Folgebosse deutlich härter)
+  bossHpMultiplier: 2.8,
+  // Boss-HP-Skalierung pro 10er-Stufe (Welle 20, 30, ...)
+  bossTierHpStep: 0.95,
   // Sprenger Explosionsradius (leicht kompakter für taktische Breschen)
   sprengerExplosionRadius: 2.7,
   // Geist Materialisierungs-Linie (Anteil der Spielfeldhöhe: 0.5 = Mitte)
@@ -1339,7 +1347,9 @@ export function getWaveConfig(waveNumber, eventId = null, bossId = null) {
     interval = 0.25;
     mix = {};
     sprengerCount = 0;
-    hpScale = 1 + (bossTier - 1) * 0.75;
+    hpScale =
+      ENEMY_BALANCE.bossHpMultiplier *
+      (1 + (bossTier - 1) * ENEMY_BALANCE.bossTierHpStep);
     wallDamageScale = 1 + (bossTier - 1) * 0.3;
     bossCount = 1;
     goldReward = Math.round(150 + (bossTier - 1) * 95);

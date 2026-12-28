@@ -189,7 +189,10 @@ body {
   background: var(--lcd-lightest);
   border: 2px solid var(--lcd-darkest);
   border-radius: 0;
-  box-shadow: 2px 2px 0 var(--lcd-darkest);
+  box-shadow:
+    inset 1px 1px 0 var(--lcd-highlight),
+    inset -1px -1px 0 var(--lcd-light),
+    2px 2px 0 var(--lcd-darkest);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -199,7 +202,10 @@ body {
 
 .btn-hud-pause:active {
   transform: translate(2px, 2px);
-  box-shadow: 0 0 0 var(--lcd-darkest);
+  box-shadow:
+    inset 1px 1px 0 var(--lcd-light),
+    inset -1px -1px 0 var(--lcd-highlight),
+    0 0 0 var(--lcd-darkest);
 }
 
 .hud-pill {
@@ -210,7 +216,10 @@ body {
   background: var(--lcd-lightest);
   border: 2px solid var(--lcd-darkest);
   border-radius: 0;
-  box-shadow: 2px 2px 0 var(--lcd-darkest);
+  box-shadow:
+    inset 0 0 0 1px var(--lcd-highlight),
+    inset 0 0 0 2px var(--lcd-light),
+    2px 2px 0 var(--lcd-darkest);
   font-size: 8.5px;
   line-height: 1.1;
   color: var(--lcd-darkest);
@@ -544,7 +553,7 @@ html[lang="ja"] .wave-status {
 }
 
 /* ============================================================================
-   Mechanical Pixel Buttons (Hard Offset Shadow + Physical Press Haptics)
+   Mechanical Pixel Buttons (Pixel Bevel Depth + Hard Offset Shadow + Haptics)
    ============================================================================ */
 .btn {
   appearance: none;
@@ -560,7 +569,10 @@ html[lang="ja"] .wave-status {
   justify-content: center;
   gap: 6px;
   cursor: pointer;
-  box-shadow: 4px 4px 0 var(--lcd-darkest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-highlight),
+    inset -2px -2px 0 var(--lcd-light),
+    4px 4px 0 var(--lcd-darkest);
   touch-action: manipulation;
   transition: transform 0.04s steps(2, end), box-shadow 0.04s steps(2, end);
 }
@@ -572,22 +584,44 @@ html[lang="ja"] .btn {
 
 .btn:active:not(:disabled) {
   transform: translate(4px, 4px);
-  box-shadow: 0 0 0 var(--lcd-darkest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-highlight),
+    0 0 0 var(--lcd-darkest);
 }
 
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-  box-shadow: 2px 2px 0 var(--lcd-dark);
+  box-shadow:
+    inset 1px 1px 0 var(--lcd-highlight),
+    inset -1px -1px 0 var(--lcd-light),
+    2px 2px 0 var(--lcd-dark);
 }
 
 .btn-primary {
   background: var(--lcd-darkest);
   color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-dark),
+    inset -2px -2px 0 #090e08,
+    4px 4px 0 var(--lcd-darkest);
 }
 
 .btn-primary:hover:not(:disabled) {
   background: var(--lcd-dark);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-darkest),
+    4px 4px 0 var(--lcd-darkest);
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: translate(4px, 4px);
+  box-shadow:
+    inset 2px 2px 0 #090e08,
+    inset -2px -2px 0 var(--lcd-dark),
+    0 0 0 var(--lcd-darkest);
 }
 
 .btn-secondary {
@@ -603,7 +637,24 @@ html[lang="ja"] .btn {
   padding: 8px 9px;
   font-size: 8.5px;
   border-width: 2px;
-  box-shadow: 3px 3px 0 var(--lcd-darkest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-highlight),
+    inset -2px -2px 0 var(--lcd-light),
+    3px 3px 0 var(--lcd-darkest);
+}
+
+.btn-primary.btn-overlay {
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-dark),
+    inset -2px -2px 0 #090e08,
+    3px 3px 0 var(--lcd-darkest);
+}
+
+.btn-primary.btn-overlay:hover:not(:disabled) {
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-darkest),
+    3px 3px 0 var(--lcd-darkest);
 }
 
 html[lang="ja"] .btn-overlay {
@@ -613,7 +664,18 @@ html[lang="ja"] .btn-overlay {
 
 .btn-overlay:active:not(:disabled) {
   transform: translate(3px, 3px);
-  box-shadow: 0 0 0 var(--lcd-darkest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-highlight),
+    0 0 0 var(--lcd-darkest);
+}
+
+.btn-primary.btn-overlay:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow:
+    inset 2px 2px 0 #090e08,
+    inset -2px -2px 0 var(--lcd-dark),
+    0 0 0 var(--lcd-darkest);
 }
 
 .btn-block {
@@ -634,7 +696,10 @@ html[lang="ja"] .btn-lg {
   padding: 8px 9px;
   font-size: 8.5px;
   border-width: 2px;
-  box-shadow: 3px 3px 0 var(--lcd-darkest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-highlight),
+    inset -2px -2px 0 var(--lcd-light),
+    3px 3px 0 var(--lcd-darkest);
 }
 
 html[lang="ja"] .btn-sm {
@@ -643,7 +708,10 @@ html[lang="ja"] .btn-sm {
 
 .btn-sm:active:not(:disabled) {
   transform: translate(3px, 3px);
-  box-shadow: 0 0 0 var(--lcd-darkest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-highlight),
+    0 0 0 var(--lcd-darkest);
 }
 
 .btn-icon {
@@ -722,12 +790,28 @@ html[lang="ja"] #wave-banner-text {
 }
 
 .card {
+  position: relative;
   width: 100%;
-  background: var(--lcd-lightest);
+  background-color: var(--lcd-lightest);
+  background-image:
+    linear-gradient(var(--lcd-darkest), var(--lcd-darkest)),
+    linear-gradient(var(--lcd-darkest), var(--lcd-darkest)),
+    linear-gradient(var(--lcd-darkest), var(--lcd-darkest)),
+    linear-gradient(var(--lcd-darkest), var(--lcd-darkest));
+  background-size: 3px 3px;
+  background-position:
+    6px 6px,
+    calc(100% - 6px) 6px,
+    6px calc(100% - 6px),
+    calc(100% - 6px) calc(100% - 6px);
+  background-repeat: no-repeat;
   border: 3px solid var(--lcd-darkest);
   border-radius: 0;
-  padding: 14px 12px;
-  box-shadow: 5px 5px 0 var(--lcd-darkest);
+  padding: 16px 14px;
+  box-shadow:
+    inset 0 0 0 2px var(--lcd-highlight),
+    inset 0 0 0 4px var(--lcd-dark),
+    5px 5px 0 var(--lcd-darkest);
 }
 
 .card--lang,
@@ -776,6 +860,30 @@ html[lang="ja"] #wave-banner-text {
   padding: 8px 12px;
 }
 
+/* Technical LCD Status Strip (Main Menu top bar) */
+.lcd-status-strip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 6px;
+  border-bottom: 2px solid var(--lcd-dark);
+  font-family: "Press Start 2P", monospace;
+  font-size: 7px;
+  letter-spacing: 0.08em;
+  color: var(--lcd-dark);
+}
+
+.lcd-status-item {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 5px;
+  background: var(--lcd-light);
+  border: 1px solid var(--lcd-darkest);
+  color: var(--lcd-darkest);
+}
+
 /* Main Menu Header & Pixel Heart Emblem */
 .menu-header {
   text-align: center;
@@ -793,12 +901,14 @@ html[lang="ja"] #wave-banner-text {
   padding: 3px 8px;
 }
 
-/* Crisp CSS Pixel-Art Heart Emblem for Main Menu */
+/* Crisp CSS Pixel-Art Heart Emblem with periodic retro heartbeat */
 .pixel-heart-emblem {
   width: 4px;
   height: 4px;
   margin: 6px 0 22px -28px;
   background: transparent;
+  transform-origin: 20px 12px;
+  animation: pixelHeartbeat 2.4s steps(1, end) infinite;
   box-shadow:
     8px 0 0 var(--lcd-darkest), 12px 0 0 var(--lcd-darkest), 24px 0 0 var(--lcd-darkest), 28px 0 0 var(--lcd-darkest),
     4px 4px 0 var(--lcd-darkest), 8px 4px 0 var(--accent-heart), 12px 4px 0 var(--accent-heart), 16px 4px 0 var(--lcd-darkest), 20px 4px 0 var(--lcd-darkest), 24px 4px 0 var(--accent-heart), 28px 4px 0 var(--accent-heart), 32px 4px 0 var(--lcd-darkest),
@@ -806,6 +916,24 @@ html[lang="ja"] #wave-banner-text {
     8px 12px 0 var(--lcd-darkest), 12px 12px 0 var(--accent-heart), 16px 12px 0 var(--accent-heart), 20px 12px 0 var(--accent-heart), 24px 12px 0 var(--accent-heart), 28px 12px 0 var(--lcd-darkest),
     12px 16px 0 var(--lcd-darkest), 16px 16px 0 var(--accent-heart), 20px 16px 0 var(--accent-heart), 24px 16px 0 var(--lcd-darkest),
     16px 20px 0 var(--lcd-darkest), 20px 20px 0 var(--lcd-darkest);
+}
+
+@keyframes pixelHeartbeat {
+  0%, 72%, 100% {
+    transform: scale(1);
+  }
+  76% {
+    transform: scale(1.14);
+  }
+  81% {
+    transform: scale(1);
+  }
+  86% {
+    transform: scale(1.1);
+  }
+  92% {
+    transform: scale(1);
+  }
 }
 
 .game-title {
@@ -996,7 +1124,10 @@ html[lang="ja"] .shop-item-meta {
   background: var(--lcd-darkest);
   color: var(--lcd-lightest);
   border: 2px solid var(--lcd-darkest);
-  box-shadow: 2px 2px 0 var(--lcd-dark);
+  box-shadow:
+    inset 1px 1px 0 var(--lcd-dark),
+    inset -1px -1px 0 #090e08,
+    2px 2px 0 var(--lcd-dark);
 }
 
 html[lang="ja"] .btn-buy {
@@ -1049,11 +1180,19 @@ html[lang="ja"] .settings-label {
 .btn-sound-toggle.is-on {
   background: var(--lcd-darkest);
   color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-dark),
+    inset -2px -2px 0 #090e08,
+    3px 3px 0 var(--lcd-darkest);
 }
 
 .btn-sound-toggle.is-on:hover:not(:disabled) {
   background: var(--lcd-dark);
   color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-darkest),
+    3px 3px 0 var(--lcd-darkest);
 }
 
 .settings-lang-grid {
@@ -1067,7 +1206,10 @@ html[lang="ja"] .settings-label {
   padding: 8px 6px;
   font-size: 8px;
   border-width: 2px;
-  box-shadow: 3px 3px 0 var(--lcd-darkest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-highlight),
+    inset -2px -2px 0 var(--lcd-light),
+    3px 3px 0 var(--lcd-darkest);
 }
 
 .btn-settings-lang.btn-lang--ja {
@@ -1077,17 +1219,28 @@ html[lang="ja"] .settings-label {
 
 .btn-settings-lang:active:not(:disabled) {
   transform: translate(3px, 3px);
-  box-shadow: 0 0 0 var(--lcd-darkest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-highlight),
+    0 0 0 var(--lcd-darkest);
 }
 
 .btn-settings-lang.is-selected {
   background: var(--lcd-darkest);
   color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-dark),
+    inset -2px -2px 0 #090e08,
+    3px 3px 0 var(--lcd-darkest);
 }
 
 .btn-settings-lang.is-selected:hover:not(:disabled) {
   background: var(--lcd-dark);
   color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-darkest),
+    3px 3px 0 var(--lcd-darkest);
 }
 
 .settings-placeholder {
@@ -1168,11 +1321,26 @@ html[lang="ja"] .gold-earned {
 .run-upgrade-card {
   width: 100%;
   text-align: left;
-  padding: 9px 10px;
-  background: var(--lcd-lightest);
+  padding: 10px 11px;
+  background-color: var(--lcd-lightest);
+  background-image:
+    linear-gradient(var(--lcd-dark), var(--lcd-dark)),
+    linear-gradient(var(--lcd-dark), var(--lcd-dark)),
+    linear-gradient(var(--lcd-dark), var(--lcd-dark)),
+    linear-gradient(var(--lcd-dark), var(--lcd-dark));
+  background-size: 2px 2px;
+  background-position:
+    4px 4px,
+    calc(100% - 4px) 4px,
+    4px calc(100% - 4px),
+    calc(100% - 4px) calc(100% - 4px);
+  background-repeat: no-repeat;
   border: 3px solid var(--lcd-darkest);
   border-radius: 0;
-  box-shadow: 4px 4px 0 var(--lcd-darkest);
+  box-shadow:
+    inset 0 0 0 1px var(--lcd-highlight),
+    inset 0 0 0 2px var(--lcd-light),
+    4px 4px 0 var(--lcd-darkest);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -1182,12 +1350,15 @@ html[lang="ja"] .gold-earned {
 }
 
 .run-upgrade-card:hover {
-  background: var(--lcd-highlight);
+  background-color: var(--lcd-highlight);
 }
 
 .run-upgrade-card:active {
   transform: translate(4px, 4px);
-  box-shadow: 0 0 0 var(--lcd-darkest);
+  box-shadow:
+    inset 0 0 0 1px var(--lcd-light),
+    inset 0 0 0 2px var(--lcd-highlight),
+    0 0 0 var(--lcd-darkest);
 }
 
 .run-upgrade-card--common {
@@ -1196,12 +1367,18 @@ html[lang="ja"] .gold-earned {
 
 .run-upgrade-card--rare {
   border-color: var(--accent-rare);
-  box-shadow: 4px 4px 0 var(--lcd-darkest);
+  box-shadow:
+    inset 0 0 0 1px var(--lcd-highlight),
+    inset 0 0 0 2px var(--accent-rare),
+    4px 4px 0 var(--lcd-darkest);
 }
 
 .run-upgrade-card--epic {
   border-color: var(--accent-epic);
-  box-shadow: 4px 4px 0 var(--lcd-darkest);
+  box-shadow:
+    inset 0 0 0 1px var(--lcd-highlight),
+    inset 0 0 0 2px var(--accent-epic),
+    4px 4px 0 var(--lcd-darkest);
 }
 
 .run-upgrade-card.has-ban-btn {
@@ -1415,10 +1592,22 @@ html[lang="ja"] .curse-effect {
   background: var(--accent-curse);
   border-color: var(--lcd-darkest);
   color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 #b83b3b,
+    inset -2px -2px 0 #581010,
+    3px 3px 0 var(--lcd-darkest);
 }
 
 .btn-curse:hover:not(:disabled) {
   background: #a82424;
+}
+
+.btn-curse:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow:
+    inset 2px 2px 0 #581010,
+    inset -2px -2px 0 #b83b3b,
+    0 0 0 var(--lcd-darkest);
 }
 
 /* ============================================================================

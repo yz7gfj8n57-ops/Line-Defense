@@ -9,9 +9,11 @@ import {
   initSettings,
   hasSavedLanguage,
   setLanguage,
+  isSoundEnabled,
   toggleSound,
 } from './i18n.js';
 import { PixelTransition } from './transition.js';
+import { AudioManager } from './audioManager.js';
 
 class Game {
   constructor() {
@@ -19,6 +21,7 @@ class Game {
 
     this.canvas = document.getElementById('game-canvas');
     this.transition = new PixelTransition(document.getElementById('transition-canvas'));
+    this.audio = new AudioManager({ enabled: isSoundEnabled() });
     this.state = new GameState();
     this.grid = new Grid();
     this.entities = new EntityManager();
@@ -28,6 +31,9 @@ class Game {
     this.prevWaveWallSnapshot = null;
     this.inheritedWallSnapshot = null;
     this.pendingForcedCurse = null;
+    this.undoStack = [];
+    this.activeStroke = null;
+    this.drawParticleDist = 0;
     this.isPaused = false;
 
     this.ui = new UIController({
@@ -41,7 +47,7 @@ class Game {
       onOpenSettings: () => this.transitionTo(() => this.openSettings()),
       onTogglePause: () => this.togglePause(),
       onResumeGame: () => this.setPaused(false),
-      onResetWalls: () => this.resetWalls(),
+      onUndoStroke: () => this.undoLastStroke(),
       onStartWave: () => this.startWave(false),
       onSelectWallType: (typeKey) => this.selectWallType(typeKey),
       onBuyPermanentUpgrade: (id) => this.buyPermanentUpgrade(id),
@@ -58,7 +64,9 @@ class Game {
       canDraw: () => this.isDrawingAllowed(),
       isRulerMode: () => this.state.hasCurse('ruler_only'),
       onRulerPreview: (line) => this.renderer.setRulerPreview(line),
+      onStrokeStart: () => this.handleStrokeStart(),
       onStrokeSegment: (x0, y0, x1, y1) => this.handleDrawSegment(x0, y0, x1, y1),
+      onStrokeEnd: () => this.handleStrokeEnd(),
     });
 
     window.addEventListener('resize', () => this.renderer.resize());
@@ -112,6 +120,35 @@ class Game {
     this.entities.reset();
     this.state.phase = PHASE.LANG;
     this.ui.syncPhase(this.state, this.waveConfig, false);
+    this.syncMusic();
+  }
+
+  /**
+   * Maps the current game phase & boss/pause state to the matching background loop
+   * and smoothly crossfades or dims via AudioManager.
+   */
+  syncMusic() {
+    const phase = this.state.phase;
+    if (
+      phase === PHASE.LANG ||
+      phase === PHASE.MENU ||
+      phase === PHASE.SHOP ||
+      phase === PHASE.SETTINGS ||
+      phase === PHASE.GAMEOVER
+    ) {
+      this.audio.playMusic('menu', { duckMode: 'normal' });
+    } else if (phase === PHASE.BUILD) {
+      this.audio.playMusic('build', {
+        duckMode: this.isPaused ? 'paused' : 'normal',
+      });
+    } else if (phase === PHASE.WAVE) {
+      const track = this.waveConfig?.isBossWave ? 'boss' : 'wave';
+      this.audio.playMusic(track, {
+        duckMode: this.isPaused ? 'paused' : 'normal',
+      });
+    } else if (phase === PHASE.UPGRADE || phase === PHASE.CURSE) {
+      this.audio.playMusic('wave', { duckMode: 'dimmed' });
+    }
   }
 
   handleFirstSelectLanguage(code) {
@@ -131,7 +168,8 @@ class Game {
   }
 
   handleToggleSound() {
-    toggleSound();
+    const enabled = toggleSound();
+    this.audio.setEnabled(enabled);
     this.ui.renderSettingsScreen();
   }
 
@@ -145,6 +183,7 @@ class Game {
     this.state.phase = PHASE.MENU;
     this.waveConfig = getWaveConfig(1);
     this.ui.syncPhase(this.state, this.waveConfig, false);
+    this.syncMusic();
   }
 
   openShop() {
@@ -152,6 +191,7 @@ class Game {
     this.input.cancelStroke();
     this.state.phase = PHASE.SHOP;
     this.ui.syncPhase(this.state, this.waveConfig, false);
+    this.syncMusic();
   }
 
   openSettings() {
@@ -159,6 +199,7 @@ class Game {
     this.input.cancelStroke();
     this.state.phase = PHASE.SETTINGS;
     this.ui.syncPhase(this.state, this.waveConfig, false);
+    this.syncMusic();
   }
 
   togglePause() {
@@ -172,6 +213,7 @@ class Game {
       this.input.cancelStroke();
     }
     this.ui.setPaused(this.isPaused);
+    this.syncMusic();
   }
 
   /**
@@ -246,6 +288,9 @@ class Game {
   enterBuildPhase(forcedEventId = null, forcedBossId = null) {
     this.isPaused = false;
     this.input.cancelStroke();
+    this.undoStack.length = 0;
+    this.activeStroke = null;
+    this.drawParticleDist = 0;
     this.entities.reset();
     this.state.run.heartShield = 0;
 
@@ -282,6 +327,7 @@ class Game {
     this.ui.syncPhase(this.state, this.waveConfig, false);
     this.ui.updateWavePreview(this.waveConfig, this.state);
     this.ui.updateBuildButtons(false);
+    this.syncMusic();
   }
 
   selectWallType(typeKey) {
@@ -291,16 +337,51 @@ class Game {
     }
   }
 
-  resetWalls() {
+  handleStrokeStart() {
+    if (!this.isDrawingAllowed()) return;
+    if (this.state.hasCurse('ink_dropouts')) {
+      this.grid.resetDropoutState();
+    }
+    this.drawParticleDist = 8; // immediate crisp crumb burst on first painted pixel
+    if (this.state.phase === PHASE.BUILD) {
+      this.activeStroke = {
+        typeKey: this.state.run.selectedWallType,
+        inkSpent: 0,
+        changes: new Map(),
+      };
+    } else {
+      this.activeStroke = null;
+    }
+  }
+
+  handleStrokeEnd() {
+    if (!this.activeStroke) return;
+    if (this.activeStroke.changes.size > 0) {
+      this.undoStack.push({
+        typeKey: this.activeStroke.typeKey,
+        inkSpent: this.activeStroke.inkSpent,
+        changes: Array.from(this.activeStroke.changes.values()),
+      });
+    }
+    this.activeStroke = null;
+    if (this.state.phase === PHASE.BUILD) {
+      this.ui.updateBuildButtons(this.undoStack.length > 0);
+    }
+  }
+
+  /**
+   * Undoes only the most recently drawn stroke and refunds its exact ink to that slot.
+   */
+  undoLastStroke() {
     if (this.state.phase !== PHASE.BUILD || this.isPaused) return;
     this.input.cancelStroke();
-    if (this.inheritedWallSnapshot) {
-      this.grid.restoreWallSnapshot(this.inheritedWallSnapshot);
-    } else {
-      this.grid.clearWalls();
-    }
-    this.state.refillAllInk();
-    this.ui.updateBuildButtons(false);
+    if (this.undoStack.length === 0) return;
+
+    const entry = this.undoStack.pop();
+    this.grid.revertStroke(entry.changes);
+    this.state.refundInk(entry.typeKey, entry.inkSpent);
+
+    this.ui.updateBuildButtons(this.undoStack.length > 0);
     this.ui.updatePaletteTanks(this.state);
   }
 
@@ -324,7 +405,8 @@ class Game {
       availableInk,
       this.state.getBrushDiameter(activeType),
       activeType,
-      this.state.hasCurse('ink_dropouts')
+      this.state.hasCurse('ink_dropouts'),
+      this.activeStroke ? this.activeStroke.changes : null
     );
 
     if (result.hitNoDraw && result.cellsPainted === 0) {
@@ -333,6 +415,23 @@ class Game {
 
     if (result.inkSpent > 0) {
       this.state.spendInk(activeType, result.inkSpent);
+      if (this.activeStroke) {
+        this.activeStroke.inkSpent += result.inkSpent;
+      }
+
+      // Emit weighty 2–3 px drawing crumbs / sparks / droplets directly at pointer
+      const segDist = Math.hypot(x1 - x0, y1 - y0);
+      this.drawParticleDist += Math.max(4, segDist);
+      if (this.drawParticleDist >= 8) {
+        this.drawParticleDist = 0;
+        const isBlind =
+          this.state.phase === PHASE.BUILD &&
+          Boolean(this.waveConfig?.bossDef?.blindBuild);
+        if (!isBlind) {
+          this.entities.spawnDrawParticles(x1, y1, activeType);
+        }
+      }
+
       this.ui.hideBuildHint();
       if (this.state.phase === PHASE.BUILD) {
         this.ui.updateBuildButtons(true);
@@ -371,13 +470,18 @@ class Game {
     this.ui.syncPhase(this.state, this.waveConfig, false);
     this.ui.updateWaveEnemies(this.entities.remainingCount);
     if (this.waveConfig.isBossWave) {
-      this.ui.updateBossHUD(this.entities.getActiveBoss(), this.waveConfig.bossDef);
+      this.ui.updateBossHUD(
+        this.entities.getActiveBoss(),
+        this.waveConfig.bossDef,
+        this.waveConfig.hpScale
+      );
     }
     this.ui.showWaveBanner(
       this.state.run.wave,
       this.waveConfig.isBossWave,
       this.waveConfig.bossDef
     );
+    this.syncMusic();
   }
 
   handleWaveCleared() {
@@ -401,6 +505,7 @@ class Game {
       if (curse) {
         this.state.phase = PHASE.CURSE;
         this.ui.syncPhase(this.state, this.waveConfig, false);
+        this.syncMusic();
         return;
       }
     }
@@ -408,6 +513,7 @@ class Game {
     this.state.rollRunUpgrades();
     this.state.phase = PHASE.UPGRADE;
     this.ui.syncPhase(this.state, this.waveConfig, false);
+    this.syncMusic();
   }
 
   handleGameOver() {
@@ -418,6 +524,7 @@ class Game {
     this.renderer.addScreenShake(5.5);
     this.state.phase = PHASE.GAMEOVER;
     this.ui.syncPhase(this.state, this.waveConfig, false);
+    this.syncMusic();
   }
 
   selectRunUpgrade(upgradeId) {
@@ -490,6 +597,7 @@ class Game {
 
     if (this.state.phase === PHASE.BUILD) {
       this.grid.updateHazards(dt);
+      this.entities.updateParticles(dt);
     } else if (this.state.phase === PHASE.WAVE) {
       const heartRadius = this.renderer.getHeartRadius(this.state);
       const { heartDamageTaken, waveCleared } = this.entities.updateWave(
@@ -515,7 +623,11 @@ class Game {
       this.ui.updateWaveEnemies(this.entities.remainingCount);
       if (this.waveConfig.isBossWave) {
         const activeBoss = this.entities.getActiveBoss();
-        this.ui.updateBossHUD(activeBoss, activeBoss ? this.waveConfig.bossDef : null);
+        this.ui.updateBossHUD(
+          activeBoss,
+          activeBoss ? this.waveConfig.bossDef : null,
+          this.waveConfig.hpScale
+        );
       }
 
       if (heartDamageTaken > 0) {

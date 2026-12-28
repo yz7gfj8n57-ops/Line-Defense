@@ -3,6 +3,7 @@ import {
   HEART,
   SPAWN_NO_DRAW_RADIUS,
   WALL_TYPES,
+  SURFACE_IDS,
   ENEMY_BALANCE,
   STEEL_CORRIDOR,
 } from './config.js';
@@ -266,12 +267,15 @@ export class Renderer {
       this.drawSpawnIndicators(ctx, waveConfig.spawns, time, state.phase === PHASE.BUILD);
     }
 
-    // 4 & 5. Drawn floor surfaces & solid walls (hidden during Schatten's Blind-Build phase!)
+    // 4 & 5. Drawn floor surfaces, living element FX & solid walls (hidden during Schatten Blind-Build)
     if (!isBlindBuild) {
       if (grid.surfaceCellCount > 0 || grid.surfaceVisualDirty) {
         grid.syncSurfaceCanvas();
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(grid.surfaceCanvas, 0, 0, WORLD.width, WORLD.height);
+        if (grid.surfaceCellCount > 0) {
+          this.drawAnimatedElements(ctx, grid, time);
+        }
       }
 
       if (grid.wallCellCount > 0 || grid.wallVisualDirty) {
@@ -957,20 +961,382 @@ export class Renderer {
     ctx.restore();
   }
 
+  /**
+   * Renders crisp living pixel-art animations over floor elements:
+   * - Fire / Burning Oil: upward-licking orange & yellow pixel flame tongues above ember base
+   * - Lightning: dynamic crackling 1–2 px jagged pixel current hopping along connected cells
+   * - Liquids (Oil / Acid / Poison): slow glossy wave sheen on Oil & calm rising bubbles on Acid/Poison
+   */
+  drawAnimatedElements(ctx, grid, time) {
+    const cols = grid.cols;
+    const rows = grid.rows;
+    const cs = grid.cellSize;
+    const surf = grid.surfaceType;
+    const sHp = grid.surfaceHp;
+    const sMax = grid.surfaceMaxHp;
+
+    const boltTick = Math.floor(time * 13);
+    const oilWavePhase = time * 2.1;
+    const lightningCells = [];
+
+    ctx.save();
+
+    for (let cy = 0; cy < rows; cy++) {
+      const rowOff = cy * cols;
+      const wy = cy * cs;
+
+      for (let cx = 0; cx < cols; cx++) {
+        const idx = rowOff + cx;
+        const st = surf[idx];
+        if (st === SURFACE_IDS.NONE) continue;
+
+        const wx = cx * cs;
+
+        if (st === SURFACE_IDS.FIRE || st === SURFACE_IDS.BURNING_OIL) {
+          // Animated pixel flames licking 1–2 cells upward above the ember line
+          const isOilFire = st === SURFACE_IDS.BURNING_OIL;
+          const intensity =
+            isOilFire && sMax[idx] > 0 ? Math.max(0.3, Math.min(1, sHp[idx] / sMax[idx])) : 1;
+
+          // Only draw tall flame crest on cells without another fire cell directly above, or sparse interior tongues
+          const fireAbove =
+            cy > 0 &&
+            (surf[idx - cols] === SURFACE_IDS.FIRE || surf[idx - cols] === SURFACE_IDS.BURNING_OIL);
+          if (fireAbove && ((cx + cy) & 1) === 1) continue;
+
+          const wave =
+            Math.sin(time * 12 + cx * 1.9 + cy * 0.7) * 0.6 +
+            Math.cos(time * 7.8 - cx * 2.4 + cy * 1.1) * 0.4;
+          const flameH = Math.max(
+            2,
+            Math.round(((isOilFire ? 5.5 : 4.2) + wave * 2.6) * intensity)
+          );
+          const swayX = Math.round(Math.sin(time * 9.5 + cx * 1.4) * 1.2);
+
+          // Warm orange body licking upward
+          ctx.fillStyle = '#ff6a14';
+          ctx.fillRect(wx + Math.max(0, swayX), wy - Math.max(1, flameH - 2), 3, flameH);
+
+          // Bright yellow flickering flame tip at the crest
+          if (wave > -0.2) {
+            ctx.fillStyle = wave > 0.35 ? '#fff275' : '#ffbd26';
+            ctx.fillRect(wx + 1 + swayX, wy - flameH, 2, 2);
+          }
+        } else if (st === SURFACE_IDS.LIGHTNING) {
+          // Collect lightning cells to render continuous free jagged pixel arcs below
+          lightningCells.push(idx);
+        } else if (st === SURFACE_IDS.OIL) {
+          // Slow diagonal glossy wave reflection moving gently across the oil surface
+          const waveVal = Math.sin(cx * 0.34 + cy * 0.24 - oilWavePhase);
+          if (waveVal > 0.9) {
+            ctx.fillStyle = 'rgba(138, 108, 78, 0.58)';
+            ctx.fillRect(wx + 1, wy + 1, 2, 1);
+          }
+        } else if (st === SURFACE_IDS.ACID || st === SURFACE_IDS.ACID_PUDDLE) {
+          // Calm sporadic rising & popping toxic-green pixel bubbles
+          const seed = ((cx * 53 + cy * 97) ^ (cx * 17)) & 63;
+          const phase = (time * 0.9 + seed * 0.19) % 5.5;
+          if (phase < 0.72) {
+            const lift = Math.floor(phase * 3.5);
+            ctx.fillStyle = phase < 0.45 ? '#bfff78' : '#e6ffc2';
+            ctx.fillRect(wx + (seed & 1) + 1, wy + 1 - lift, phase < 0.45 ? 2 : 1, phase < 0.45 ? 2 : 1);
+          }
+        } else if (st === SURFACE_IDS.POISON) {
+          // Calm sporadic rising & popping purple poison bubbles
+          const seed = ((cx * 61 + cy * 89) ^ (cy * 23)) & 63;
+          const phase = (time * 0.85 + seed * 0.21) % 5.8;
+          if (phase < 0.75) {
+            const lift = Math.floor(phase * 3.5);
+            ctx.fillStyle = phase < 0.45 ? '#df9eff' : '#f5dbff';
+            ctx.fillRect(wx + (seed & 1) + 1, wy + 1 - lift, phase < 0.45 ? 2 : 1, phase < 0.45 ? 2 : 1);
+          }
+        }
+      }
+    }
+
+    if (lightningCells.length > 0) {
+      this.drawLivingLightning(ctx, grid, lightningCells, boltTick);
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Bresenham crisp integer 1-px pixel line drawer (zero anti-aliasing blur).
+   */
+  drawPixelLine(ctx, x0, y0, x1, y1, color, size = 1) {
+    let ix0 = Math.round(x0);
+    let iy0 = Math.round(y0);
+    const ix1 = Math.round(x1);
+    const iy1 = Math.round(y1);
+    const dx = Math.abs(ix1 - ix0);
+    const dy = Math.abs(iy1 - iy0);
+    const sx = ix0 < ix1 ? 1 : -1;
+    const sy = iy0 < iy1 ? 1 : -1;
+    let err = dx - dy;
+
+    ctx.fillStyle = color;
+    while (true) {
+      ctx.fillRect(ix0, iy0, size, size);
+      if (ix0 === ix1 && iy0 === iy1) break;
+      const e2 = err << 1;
+      if (e2 > -dy) {
+        err -= dy;
+        ix0 += sx;
+      }
+      if (e2 < dx) {
+        err += dx;
+        iy0 += sy;
+      }
+    }
+  }
+
+  /**
+   * Renders continuous, free-floating jagged 1–2 px pixel electricity along drawn
+   * lightning paths (no dark box background). Twitches & forks within the imaginary
+   * width of a normal stroke (~8–9 px) every few frames.
+   */
+  drawLivingLightning(ctx, grid, lightningCells, boltTick) {
+    const cols = grid.cols;
+    const rows = grid.rows;
+    const cs = grid.cellSize;
+    const surf = grid.surfaceType;
+
+    if (!this._boltVisited || this._boltVisited.length !== grid.totalCells) {
+      this._boltVisited = new Uint8Array(grid.totalCells);
+    }
+    const visited = this._boltVisited;
+    for (let i = 0; i < lightningCells.length; i++) {
+      visited[lightningCells[i]] = 0;
+    }
+
+    // Cardinal neighbors first, then diagonals for clean path tracing
+    const nDx = [1, -1, 0, 0, 1, -1, 1, -1];
+    const nDy = [0, 0, 1, -1, 1, 1, -1, -1];
+
+    const countNeighbors = (idx) => {
+      const cx = idx % cols;
+      const cy = (idx - cx) / cols;
+      let deg = 0;
+      for (let d = 0; d < 8; d++) {
+        const nx = cx + nDx[d];
+        const ny = cy + nDy[d];
+        if (nx >= 0 && nx < cols && ny >= 0 && ny < rows) {
+          if (surf[ny * cols + nx] === SURFACE_IDS.LIGHTNING) deg++;
+        }
+      }
+      return deg;
+    };
+
+    const traceChain = (startIdx) => {
+      const chain = [startIdx];
+      visited[startIdx] = 1;
+      let curr = startIdx;
+      let prevDx = 0;
+      let prevDy = 0;
+
+      while (true) {
+        const cx = curr % cols;
+        const cy = (curr - cx) / cols;
+        let bestNext = -1;
+        let bestScore = -999;
+
+        for (let d = 0; d < 8; d++) {
+          const nx = cx + nDx[d];
+          const ny = cy + nDy[d];
+          if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+          const nIdx = ny * cols + nx;
+          if (surf[nIdx] !== SURFACE_IDS.LIGHTNING || visited[nIdx]) continue;
+
+          // Prefer continuing straight along the drawn direction, then cardinal steps
+          const align = prevDx * nDx[d] + prevDy * nDy[d];
+          const score = align * 4 + (d < 4 ? 2 : 0);
+          if (score > bestScore) {
+            bestScore = score;
+            bestNext = nIdx;
+          }
+        }
+
+        if (bestNext === -1) {
+          // If ending right next to an already-visited junction cell (not immediate predecessor),
+          // connect into it so T-junctions/crossings form one seamless electric web
+          const prevCell = chain.length >= 2 ? chain[chain.length - 2] : -1;
+          for (let d = 0; d < 8; d++) {
+            const nx = cx + nDx[d];
+            const ny = cy + nDy[d];
+            if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+            const nIdx = ny * cols + nx;
+            if (nIdx !== prevCell && surf[nIdx] === SURFACE_IDS.LIGHTNING && visited[nIdx]) {
+              chain.push(nIdx);
+              break;
+            }
+          }
+          break;
+        }
+
+        const ncx = bestNext % cols;
+        const ncy = (bestNext - ncx) / cols;
+        prevDx = ncx - cx;
+        prevDy = ncy - cy;
+        visited[bestNext] = 1;
+        chain.push(bestNext);
+        curr = bestNext;
+      }
+
+      return chain;
+    };
+
+    const chains = [];
+    // Pass 1: start from endpoints (degree <= 1) for cleanest full-stroke polylines
+    for (let i = 0; i < lightningCells.length; i++) {
+      const idx = lightningCells[i];
+      if (!visited[idx] && countNeighbors(idx) <= 1) {
+        chains.push(traceChain(idx));
+      }
+    }
+    // Pass 2: pick up closed loops or dense junctions
+    for (let i = 0; i < lightningCells.length; i++) {
+      const idx = lightningCells[i];
+      if (!visited[idx]) {
+        chains.push(traceChain(idx));
+      }
+    }
+
+    const hashUnit = (a, b) => {
+      let h = ((a * 374761393 + b * 668265263) ^ (a * 1274126177)) >>> 0;
+      h = ((h ^ (h >>> 13)) * 1274126177) >>> 0;
+      return ((h ^ (h >>> 16)) & 1023) / 1023;
+    };
+
+    const maxSwing = 4.2; // stays naturally within the imaginary width (~8–9 px) of a normal stroke
+
+    for (let c = 0; c < chains.length; c++) {
+      const chain = chains[c];
+
+      // Single surviving lightning cell: crisp crackling mini spark zigzag
+      if (chain.length === 1) {
+        const idx = chain[0];
+        const cx = idx % cols;
+        const cy = (idx - cx) / cols;
+        const x = cx * cs + cs * 0.5;
+        const y = cy * cs + cs * 0.5;
+        const jx = (hashUnit(idx, boltTick) - 0.5) * 4;
+        const jy = (hashUnit(idx + 17, boltTick) - 0.5) * 4;
+        this.drawPixelLine(ctx, x - 3, y + jy * 0.6, x + jx * 0.5, y - 2, '#4ce8ff', 1);
+        this.drawPixelLine(ctx, x + jx * 0.5, y - 2, x + 3, y + 2, '#ffffff', 1);
+        ctx.fillStyle = '#fff466';
+        ctx.fillRect(Math.round(x + jx * 0.5), Math.round(y - 2), 2, 2);
+        continue;
+      }
+
+      // Sample anchor nodes every 2 cells (~8 px) along the path, always including endpoints
+      const anchors = [];
+      const stride = chain.length > 4 ? 2 : 1;
+      for (let i = 0; i < chain.length; i += stride) {
+        anchors.push(chain[i]);
+      }
+      if (anchors[anchors.length - 1] !== chain[chain.length - 1]) {
+        anchors.push(chain[chain.length - 1]);
+      }
+
+      // Build displaced jagged vertices along the imaginary stroke corridor
+      const pts = [];
+      for (let i = 0; i < anchors.length; i++) {
+        const idx = anchors[i];
+        const cx = idx % cols;
+        const cy = (idx - cx) / cols;
+        const ax = cx * cs + cs * 0.5;
+        const ay = cy * cs + cs * 0.5;
+
+        const prevIdx = anchors[Math.max(0, i - 1)];
+        const nextIdx = anchors[Math.min(anchors.length - 1, i + 1)];
+        const pcx = prevIdx % cols;
+        const pcy = (prevIdx - pcx) / cols;
+        const ncx = nextIdx % cols;
+        const ncy = (nextIdx - ncx) / cols;
+
+        let tx = (ncx - pcx) * cs;
+        let ty = (ncy - pcy) * cs;
+        const tLen = Math.hypot(tx, ty) || 1;
+        tx /= tLen;
+        ty /= tLen;
+        const perpX = -ty;
+        const perpY = tx;
+
+        const r1 = hashUnit(idx, boltTick * 19 + i * 7);
+        const r2 = hashUnit(idx + 53, boltTick * 29 + i * 11);
+
+        const isEnd = i === 0 || i === anchors.length - 1;
+        let jitter;
+        if (isEnd) {
+          jitter = (r1 - 0.5) * 2.2;
+        } else {
+          // Alternate jagged sides with organic amplitude so it reads as sharp crackling lightning
+          const side = ((i + (r2 > 0.35 ? 0 : 1) + (boltTick & 1)) & 1) === 0 ? 1 : -1;
+          jitter = side * (1.4 + r1 * (maxSwing - 1.4));
+        }
+
+        pts.push({
+          x: ax + perpX * jitter,
+          y: ay + perpY * jitter,
+          tx,
+          ty,
+          perpX,
+          perpY,
+          idx,
+          r1,
+          r2,
+        });
+      }
+
+      // Draw crisp continuous jagged pixel lightning: cyan outer edge + white/pale-cyan core + yellow zags
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i];
+        const b = pts[i + 1];
+
+        // 1px electric cyan shadow/edge shifted slightly for crisp 1–2 px thickness
+        const ox = Math.abs(a.perpX) >= Math.abs(a.perpY) ? (a.perpX >= 0 ? 1 : -1) : 0;
+        const oy = ox === 0 ? (a.perpY >= 0 ? 1 : -1) : 0;
+        this.drawPixelLine(ctx, a.x + ox, a.y + oy, b.x + ox, b.y + oy, '#38d9ff', 1);
+
+        // Razor-sharp bright white/ice-cyan inner arc
+        const coreColor = (i + boltTick) % 3 === 0 ? '#ffffff' : '#bdf7ff';
+        this.drawPixelLine(ctx, a.x, a.y, b.x, b.y, coreColor, 1);
+
+        // Bright yellow-white hot spark pixels at jagged bends
+        if (i > 0 && a.r1 > 0.42) {
+          ctx.fillStyle = a.r2 > 0.55 ? '#fff466' : '#ffffff';
+          ctx.fillRect(Math.round(a.x), Math.round(a.y), 2, 2);
+        }
+
+        // Dynamic crackling micro-branches (short pixel forks within the stroke corridor)
+        if (i > 0 && a.r2 > 0.68) {
+          const branchSide = a.r1 > 0.5 ? 1 : -1;
+          const bLen = 3.5 + a.r1 * 3.5;
+          const bx = a.x + a.tx * (bLen * 0.55) + a.perpX * (branchSide * bLen * 0.85);
+          const by = a.y + a.ty * (bLen * 0.55) + a.perpY * (branchSide * bLen * 0.85);
+          this.drawPixelLine(ctx, a.x, a.y, bx, by, '#5ceeff', 1);
+          ctx.fillStyle = '#fff466';
+          ctx.fillRect(Math.round(bx), Math.round(by), 1, 1);
+        }
+      }
+    }
+  }
+
   drawParticles(ctx, particles) {
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
       ctx.fillStyle = p.color;
-      const sz = Math.max(2, Math.round(p.size));
+      const sz = Math.max(1, Math.round(p.size));
       ctx.fillRect(Math.round(p.x - sz * 0.5), Math.round(p.y - sz * 0.5), sz, sz);
     }
     ctx.globalAlpha = 1;
   }
 
   /**
-   * High-contrast crisp square vertical LCD "Strichkraft" bar on the right edge.
-   * Dynamically shows the color and remaining tank of the currently selected stroke.
+   * High-contrast crisp square vertical LCD "Strichkraft" bar on the right edge
+   * with 25% / 50% / 75% scale ticks and a mini pixel element icon on top.
    */
   drawInkBar(ctx, state) {
     const barW = 14;
@@ -982,10 +1348,14 @@ export class Renderer {
     const x = WORLD.width - barW - 10 + shake;
     const y = 215;
 
-    const activeDef = WALL_TYPES[state.run.selectedWallType] || WALL_TYPES.standard;
+    const activeKey = state.run.selectedWallType || 'standard';
+    const activeDef = WALL_TYPES[activeKey] || WALL_TYPES.standard;
     const ratio = Math.max(0, Math.min(1, state.currentInk / Math.max(1, state.maxInk)));
 
     ctx.save();
+
+    // Mini Pixel Icon Badge sitting directly above the vertical Ink Bar
+    this.drawInkElementIcon(ctx, x, y - 18, barW, activeKey);
 
     // Hard offset LCD shadow behind bar
     ctx.fillStyle = 'rgba(22, 32, 20, 0.35)';
@@ -1006,6 +1376,16 @@ export class Renderer {
       ctx.fillRect(x + pad, y + pad + (innerMaxH - fillH), innerW, fillH);
     }
 
+    // Crisp 25% / 50% / 75% horizontal scale tick marks on the bar
+    for (let q = 1; q <= 3; q++) {
+      const tickY = Math.round(y + pad + innerMaxH * (q * 0.25));
+      const tickW = q === 2 ? 6 : 4; // 50% mark slightly wider for quick reading
+      ctx.fillStyle = '#162014';
+      ctx.fillRect(x + pad, tickY, tickW, 1);
+      // Outer left notch tick for classic handheld gauge detail
+      ctx.fillRect(x - 2, tickY, 2, 1);
+    }
+
     if (this.inkEmptyAlertTimer > 0) {
       ctx.strokeStyle = '#c92a2a';
       ctx.lineWidth = 2;
@@ -1013,6 +1393,84 @@ export class Renderer {
     }
 
     ctx.restore();
+  }
+
+  /**
+   * Draws a crisp 14x14 retro pixel icon above the ink bar representing the active stroke.
+   */
+  drawInkElementIcon(ctx, x, y, size, typeKey) {
+    // Hard offset shadow + crisp LCD box
+    ctx.fillStyle = 'rgba(22, 32, 20, 0.35)';
+    ctx.fillRect(x + 2, y + 2, size, size);
+    ctx.fillStyle = '#162014';
+    ctx.fillRect(x, y, size, size);
+    ctx.fillStyle = '#a8b896';
+    ctx.fillRect(x + 2, y + 2, size - 4, size - 4);
+
+    if (typeKey === 'standard') {
+      // Mini pixel brick wall
+      ctx.fillStyle = '#384830';
+      ctx.fillRect(x + 3, y + 3, 4, 3);
+      ctx.fillRect(x + 8, y + 3, 3, 3);
+      ctx.fillRect(x + 3, y + 7, 2, 4);
+      ctx.fillRect(x + 6, y + 7, 5, 4);
+    } else if (typeKey === 'oil') {
+      // Glossy dark droplet
+      ctx.fillStyle = '#2b2016';
+      ctx.fillRect(x + 6, y + 3, 2, 2);
+      ctx.fillRect(x + 5, y + 5, 4, 2);
+      ctx.fillRect(x + 4, y + 7, 6, 3);
+      ctx.fillRect(x + 5, y + 10, 4, 1);
+      ctx.fillStyle = '#8a6644';
+      ctx.fillRect(x + 5, y + 7, 1, 2);
+    } else if (typeKey === 'fire') {
+      // Crisp pixel flame
+      ctx.fillStyle = '#e04810';
+      ctx.fillRect(x + 6, y + 3, 2, 2);
+      ctx.fillRect(x + 5, y + 5, 4, 2);
+      ctx.fillRect(x + 4, y + 7, 6, 4);
+      ctx.fillStyle = '#ffeb57';
+      ctx.fillRect(x + 6, y + 7, 2, 3);
+    } else if (typeKey === 'acid') {
+      // Toxic green acid drop + bubble
+      ctx.fillStyle = '#2e8f1f';
+      ctx.fillRect(x + 6, y + 3, 2, 2);
+      ctx.fillRect(x + 4, y + 5, 6, 5);
+      ctx.fillStyle = '#82ff59';
+      ctx.fillRect(x + 5, y + 6, 2, 2);
+      ctx.fillRect(x + 8, y + 8, 1, 1);
+    } else if (typeKey === 'poison') {
+      // Purple poison bubbles
+      ctx.fillStyle = '#7c24ad';
+      ctx.fillRect(x + 4, y + 6, 5, 5);
+      ctx.fillRect(x + 8, y + 3, 3, 3);
+      ctx.fillStyle = '#df9eff';
+      ctx.fillRect(x + 5, y + 7, 2, 2);
+      ctx.fillRect(x + 9, y + 4, 1, 1);
+    } else if (typeKey === 'lightning') {
+      // Sharp zig-zag lightning bolt
+      ctx.fillStyle = '#1d7e9e';
+      ctx.fillRect(x + 6, y + 3, 4, 2);
+      ctx.fillRect(x + 4, y + 5, 6, 2);
+      ctx.fillRect(x + 6, y + 7, 4, 2);
+      ctx.fillRect(x + 5, y + 9, 3, 2);
+      ctx.fillStyle = '#fff066';
+      ctx.fillRect(x + 7, y + 3, 2, 2);
+      ctx.fillRect(x + 5, y + 5, 4, 2);
+      ctx.fillRect(x + 7, y + 7, 2, 2);
+      ctx.fillRect(x + 6, y + 9, 1, 2);
+    } else if (typeKey === 'steel') {
+      // Riveted silver steel plate
+      ctx.fillStyle = '#7c8c99';
+      ctx.fillRect(x + 3, y + 3, 8, 8);
+      ctx.fillStyle = '#d8e4ee';
+      ctx.fillRect(x + 4, y + 4, 6, 6);
+      ctx.fillStyle = '#162014';
+      ctx.fillRect(x + 4, y + 4, 1, 1);
+      ctx.fillRect(x + 9, y + 4, 1, 1);
+      ctx.fillRect(x + 4, y + 9, 1, 1);
+      ctx.fillRect(x + 9, y + 9, 1, 1);
+    }
   }
 
   roundRect(ctx, x, y, w, h, r) {

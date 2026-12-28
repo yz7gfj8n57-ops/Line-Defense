@@ -260,6 +260,12 @@ export class GameState {
     this.run.inkByType[typeKey] = next <= 0.1 ? 0 : next;
   }
 
+  refundInk(typeKey, amount) {
+    const cur = this.getCurrentInk(typeKey);
+    const max = this.getMaxInk(typeKey);
+    this.run.inkByType[typeKey] = Math.min(max, cur + amount);
+  }
+
   getBrushDiameter(typeKey = this.run.selectedWallType) {
     const def = WALL_TYPES[typeKey] || WALL_TYPES.standard;
     if (typeKey === 'standard') {

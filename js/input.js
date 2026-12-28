@@ -73,6 +73,9 @@ export class InputHandler {
       this.emitRulerPreview({ x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y });
     } else {
       this.rulerActive = false;
+      if (typeof this.callbacks.onStrokeStart === 'function') {
+        this.callbacks.onStrokeStart();
+      }
       this.callbacks.onStrokeSegment(pos.x, pos.y, pos.x, pos.y);
     }
   }
@@ -133,13 +136,27 @@ export class InputHandler {
     }
 
     if (wasRuler && event.type === 'pointerup' && this.callbacks.canDraw()) {
+      if (typeof this.callbacks.onStrokeStart === 'function') {
+        this.callbacks.onStrokeStart();
+      }
       this.callbacks.onStrokeSegment(startX, startY, pos.x, pos.y);
+      if (typeof this.callbacks.onStrokeEnd === 'function') {
+        this.callbacks.onStrokeEnd();
+      }
+    } else if (!wasRuler) {
+      if (typeof this.callbacks.onStrokeEnd === 'function') {
+        this.callbacks.onStrokeEnd();
+      }
     }
   }
 
   cancelStroke() {
+    const wasActive = this.activePointerId !== null && !this.rulerActive;
     this.activePointerId = null;
     this.rulerActive = false;
     this.emitRulerPreview(null);
+    if (wasActive && typeof this.callbacks.onStrokeEnd === 'function') {
+      this.callbacks.onStrokeEnd();
+    }
   }
 }

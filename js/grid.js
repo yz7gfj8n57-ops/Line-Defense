@@ -122,7 +122,8 @@ export class Grid {
     this.burningOilDuration = WALL_TYPES.oil.burnDuration;
     this.flickerTimer = 0;
     this.flickerFrame = 0;
-    this.dropoutGapLeft = 0;
+    this.dropoutSolidCells = 0;
+    this.dropoutGapCells = 0;
 
     // No-draw mask (heart + active wave spawns)
     this.noDraw = new Uint8Array(this.totalCells);
@@ -328,11 +329,18 @@ export class Grid {
   }
 
   /**
-   * Paints a continuous stroke segment for either a solid wall ('standard', 'acid')
-   * or a floor surface ('oil', 'fire').
-   * Overpainting rules:
-   * - Solid walls ('standard', 'acid') may overwrite 'oil', but never other solid walls or 'fire'.
-   * - 'oil' and 'fire' only paint onto completely empty cells (they border each other cleanly).
+   * Resets per-stroke dropout rhythm at the beginning of each stroke (Tinten-Aussetzer curse).
+   * Guarantees regular 3–6 grid-cell-wide visible gaps (~2–4 per normal line).
+   */
+  resetDropoutState() {
+    this.dropoutGapCells = 0;
+    this.dropoutSolidCells = 4.5 + Math.random() * 5.0;
+  }
+
+  /**
+   * Paints a continuous stroke segment for either a solid wall ('standard', 'steel')
+   * or a walkable floor surface ('oil', 'fire', 'acid', 'poison', 'lightning').
+   * Optional `strokeLog` Map captures pre-stroke cell snapshots for exact Undo.
    */
   paintStroke(
     x0,
@@ -343,7 +351,8 @@ export class Grid {
     availableInk,
     diameterCells = BRUSH.diameterCells,
     wallTypeKey = 'standard',
-    inkDropouts = false
+    inkDropouts = false,
+    strokeLog = null
   ) {
     if (availableInk <= 0) {
       return { inkSpent: 0, cellsPainted: 0, hitNoDraw: false };
@@ -360,11 +369,25 @@ export class Grid {
     const steelMinCy = Math.floor(this.rows * STEEL_CORRIDOR.minYRatio);
     const steelMaxCy = Math.ceil(this.rows * STEEL_CORRIDOR.maxYRatio) - 1;
 
+    const recordBefore = (idx) => {
+      if (!strokeLog || strokeLog.has(idx)) return;
+      strokeLog.set(idx, {
+        index: idx,
+        wallHp: this.wallHp[idx],
+        wallMaxHp: this.wallMaxHp[idx],
+        wallType: this.wallType[idx],
+        surfType: this.surfaceType[idx],
+        surfHp: this.surfaceHp[idx],
+        surfMaxHp: this.surfaceMaxHp[idx],
+      });
+    };
+
     const dx = x1 - x0;
     const dy = y1 - y0;
     const dist = Math.hypot(dx, dy);
     const stepSize = this.cellSize * 0.35;
     const steps = Math.max(1, Math.ceil(dist / stepSize));
+    const stepCells = dist / this.cellSize / steps;
 
     const radius = Math.max(0.5, diameterCells * 0.5);
     const rSq = radius * radius;
@@ -379,14 +402,18 @@ export class Grid {
     for (let s = 0; s <= steps; s++) {
       if (inkRemaining < inkPerCell * 0.25) break;
 
-      // Greed Curse: Tinten-Aussetzer creates occasional tiny crisp gaps along drawn strokes
+      // Greed Curse: Tinten-Aussetzer creates nasty 3–6 grid-cell-wide open gaps regularly
       if (inkDropouts) {
-        if (this.dropoutGapLeft > 0) {
-          this.dropoutGapLeft--;
+        if (this.dropoutGapCells > 0) {
+          this.dropoutGapCells -= stepCells;
           continue;
         }
-        if (Math.random() < 0.045) {
-          this.dropoutGapLeft = 3 + Math.floor(Math.random() * 4);
+        this.dropoutSolidCells -= stepCells;
+        if (this.dropoutSolidCells <= 0) {
+          // Add brush diameter so the open empty gap between painted edges is truly 3.5–6 cells wide
+          const visibleGap = 3.5 + Math.random() * 2.5;
+          this.dropoutGapCells = visibleGap + diameterCells;
+          this.dropoutSolidCells = 6.0 + Math.random() * 6.0;
           continue;
         }
       }
@@ -421,7 +448,7 @@ export class Grid {
           }
 
           if (isSolid) {
-            // Solid walls cannot overwrite existing solid walls, fire, or lightning (may overwrite oil)
+            // Solid walls cannot overwrite existing solid walls, fire, or lightning (may overwrite liquids)
             if (this.wallHp[index] > 0) continue;
             if (
               this.surfaceType[index] === SURFACE_IDS.FIRE ||
@@ -431,7 +458,8 @@ export class Grid {
             }
             if (inkRemaining <= 0) break;
 
-            if (this.surfaceType[index] === SURFACE_IDS.OIL) {
+            recordBefore(index);
+            if (this.surfaceType[index] !== SURFACE_IDS.NONE) {
               this.clearSurfaceCell(index);
             }
             this.setWallCell(index, solidHp, typeDef.id);
@@ -450,7 +478,8 @@ export class Grid {
                 this.surfaceType[bottomIdx] !== SURFACE_IDS.FIRE &&
                 this.surfaceType[bottomIdx] !== SURFACE_IDS.LIGHTNING
               ) {
-                if (this.surfaceType[bottomIdx] === SURFACE_IDS.OIL) {
+                recordBefore(bottomIdx);
+                if (this.surfaceType[bottomIdx] !== SURFACE_IDS.NONE) {
                   this.clearSurfaceCell(bottomIdx);
                 }
                 this.setWallCell(bottomIdx, solidHp, typeDef.id);
@@ -458,10 +487,11 @@ export class Grid {
               }
             }
           } else {
-            // Floor strokes (oil, fire, lightning) only paint onto empty cells
+            // Walkable floor elements (oil, fire, acid, poison, lightning) paint onto empty cells
             if (this.wallHp[index] > 0 || this.surfaceType[index] !== SURFACE_IDS.NONE) continue;
             if (inkRemaining <= 0) break;
 
+            recordBefore(index);
             const surfaceHp = typeDef.baseCharges || 1;
             this.setSurfaceCell(index, typeDef.surfaceId, surfaceHp, false);
             cellsPainted++;
@@ -485,6 +515,46 @@ export class Grid {
     }
 
     return { inkSpent, cellsPainted, hitNoDraw };
+  }
+
+  /**
+   * Reverts a recorded stroke (Undo stack) to its exact pre-stroke grid state.
+   */
+  revertStroke(changes) {
+    if (!changes || changes.length === 0) return;
+
+    for (let i = 0; i < changes.length; i++) {
+      const c = changes[i];
+      const idx = c.index;
+
+      const hadWall = this.wallHp[idx] > 0;
+      const willHaveWall = c.wallHp > 0;
+      if (hadWall && !willHaveWall) {
+        this.wallCellCount = Math.max(0, this.wallCellCount - 1);
+      } else if (!hadWall && willHaveWall) {
+        this.wallCellCount++;
+      }
+
+      this.wallHp[idx] = c.wallHp;
+      this.wallMaxHp[idx] = c.wallMaxHp;
+      this.wallType[idx] = c.wallType;
+
+      const hadSurf = this.surfaceType[idx] !== SURFACE_IDS.NONE;
+      const willHaveSurf = c.surfType !== SURFACE_IDS.NONE;
+      if (hadSurf && !willHaveSurf) {
+        this.surfaceCellCount = Math.max(0, this.surfaceCellCount - 1);
+      } else if (!hadSurf && willHaveSurf) {
+        this.surfaceCellCount++;
+      }
+
+      this.surfaceType[idx] = c.surfType;
+      this.surfaceHp[idx] = c.surfHp;
+      this.surfaceMaxHp[idx] = c.surfMaxHp;
+    }
+
+    this.flowDirty = true;
+    this.wallVisualDirty = true;
+    this.surfaceVisualDirty = true;
   }
 
   /**
@@ -1094,7 +1164,7 @@ export class Grid {
           data[p + 2] = bubble ? 255 : Math.round(196 + (1 - ratio) * 30);
           data[p + 3] = Math.round(148 + ratio * 107);
         } else if (wType === steelId) {
-          // Gleaming silver steel wall; crackles cyan/yellow when charged as Electro-Fence!
+          // Gleaming silver steel wall with subtle riveted pixel grain; crackles when charged!
           const charged = steelCharged[i] > 0;
           if (charged && (hash & 3) === 0) {
             const brightYellow = (hash & 4) === 0;
@@ -1103,18 +1173,20 @@ export class Grid {
             data[p + 2] = brightYellow ? 110 : 255;
             data[p + 3] = 255;
           } else {
-            const glint = ((i * 1103515245) >>> 25) % 5 === 0;
-            data[p] = glint ? 232 : charged ? 168 : 186;
-            data[p + 1] = glint ? 242 : charged ? 218 : 198;
-            data[p + 2] = glint ? 250 : charged ? 236 : 208;
+            const grain = (((i * 1103515245) >>> 25) % 5) - 2; // -2..+2 subtle metallic variance
+            const boost = grain === 2 ? 22 : grain * 8;
+            data[p] = Math.min(245, Math.max(120, (charged ? 168 : 186) + boost));
+            data[p + 1] = Math.min(250, Math.max(130, (charged ? 216 : 198) + boost));
+            data[p + 2] = Math.min(255, Math.max(140, (charged ? 236 : 208) + boost));
             data[p + 3] = 255;
           }
         } else {
-          // Standard LCD dark-green wall (#384830 at full HP, lightening as damaged)
-          data[p] = Math.round(56 + (1 - ratio) * 44);
-          data[p + 1] = Math.round(72 + (1 - ratio) * 48);
-          data[p + 2] = Math.round(48 + (1 - ratio) * 38);
-          data[p + 3] = Math.round(150 + ratio * 105);
+          // Standard LCD dark-green wall (#384830) with subtle stone masonry pixel variance
+          const grain = ((((i * 2654435761) >>> 26) % 3) - 1) * 7; // -7, 0, +7
+          data[p] = Math.max(24, Math.min(135, Math.round(56 + (1 - ratio) * 44) + grain));
+          data[p + 1] = Math.max(34, Math.min(155, Math.round(72 + (1 - ratio) * 48) + grain));
+          data[p + 2] = Math.max(22, Math.min(125, Math.round(48 + (1 - ratio) * 38) + grain));
+          data[p + 3] = Math.round(155 + ratio * 100);
         }
       }
     }
@@ -1124,7 +1196,8 @@ export class Grid {
   }
 
   /**
-   * Syncs floor surfaces bitmap (oil, fire, burning oil, acid puddles, lightning).
+   * Syncs calm, cohesive floor surface bases (animated flames, arcs, bubbles & oil sheen
+   * are layered smoothly in Renderer.drawAnimatedElements — no checkerboard flicker!).
    */
   syncSurfaceCanvas() {
     if (!this.surfaceVisualDirty) return;
@@ -1133,7 +1206,6 @@ export class Grid {
     const surf = this.surfaceType;
     const sHp = this.surfaceHp;
     const sMax = this.surfaceMaxHp;
-    const frame = this.flickerFrame;
 
     for (let i = 0; i < this.totalCells; i++) {
       const p = i * 4;
@@ -1143,76 +1215,52 @@ export class Grid {
         continue;
       }
 
-      const hash = ((i * 2654435761) >>> 24) + frame * 37;
+      const grain = ((((i * 2654435761) >>> 27) % 3) - 1) * 6;
 
       if (st === SURFACE_IDS.OIL) {
-        // Dark glossy brown-black oil slick with subtle sheen pixels (fades lightly with wear)
+        // Calm, glossy dark brown-black oil slick base
         const wearRatio = sMax[i] > 0 ? Math.max(0.35, Math.min(1, sHp[i] / sMax[i])) : 1;
-        const sheen = (hash & 15) === 0;
-        data[p] = sheen ? 82 : 44;
-        data[p + 1] = sheen ? 64 : 32;
-        data[p + 2] = sheen ? 48 : 22;
-        data[p + 3] = Math.round(120 + wearRatio * 100);
+        data[p] = Math.max(20, 40 + grain);
+        data[p + 1] = Math.max(14, 29 + grain);
+        data[p + 2] = Math.max(10, 20 + grain);
+        data[p + 3] = Math.round(130 + wearRatio * 105);
       } else if (st === SURFACE_IDS.FIRE) {
-        // Flickering orange/red/yellow fire line
-        const phase = hash & 3;
-        if (phase === 0) {
-          data[p] = 255;
-          data[p + 1] = 224;
-          data[p + 2] = 74;
-        } else if (phase === 1) {
-          data[p] = 255;
-          data[p + 1] = 115;
-          data[p + 2] = 22;
-        } else {
-          data[p] = 235;
-          data[p + 1] = 52;
-          data[p + 2] = 18;
-        }
-        data[p + 3] = 245;
+        // Rich dark glowing ember base right on the line (animated flame tongues draw above)
+        data[p] = Math.min(220, 154 + grain * 2);
+        data[p + 1] = Math.max(24, 42 + grain);
+        data[p + 2] = 14;
+        data[p + 3] = 240;
       } else if (st === SURFACE_IDS.BURNING_OIL) {
-        // Roaring blazing fire chain reaction fading near burnout
-        const ratio = sMax[i] > 0 ? Math.max(0.15, Math.min(1, sHp[i] / sMax[i])) : 1;
-        const phase = hash & 3;
-        if (phase === 0 && ratio > 0.35) {
-          data[p] = 255;
-          data[p + 1] = 235;
-          data[p + 2] = 92;
-        } else if (phase <= 2) {
-          data[p] = 255;
-          data[p + 1] = Math.round(100 + ratio * 45);
-          data[p + 2] = 20;
-        } else {
-          data[p] = 215;
-          data[p + 1] = 36;
-          data[p + 2] = 16;
-        }
-        data[p + 3] = Math.round(125 + ratio * 130);
+        // Deep hot ember bed for blazing oil chain reaction (flames roar above)
+        const ratio = sMax[i] > 0 ? Math.max(0.18, Math.min(1, sHp[i] / sMax[i])) : 1;
+        data[p] = Math.min(245, Math.round(180 + ratio * 45) + grain);
+        data[p + 1] = Math.max(24, Math.round(45 + ratio * 38) + grain);
+        data[p + 2] = 14;
+        data[p + 3] = Math.round(135 + ratio * 115);
+      } else if (st === SURFACE_IDS.ACID) {
+        // Calm contiguous toxic-green acid stream
+        const wearRatio = sMax[i] > 0 ? Math.max(0.35, Math.min(1, sHp[i] / sMax[i])) : 1;
+        data[p] = Math.max(28, 56 + grain);
+        data[p + 1] = Math.min(225, 184 + grain);
+        data[p + 2] = Math.max(20, 42 + grain);
+        data[p + 3] = Math.round(135 + wearRatio * 105);
       } else if (st === SURFACE_IDS.ACID_PUDDLE) {
-        // Bubbling bright toxic-green acid puddle fading over ~3s
-        const ratio = sMax[i] > 0 ? Math.max(0.15, Math.min(1, sHp[i] / sMax[i])) : 1;
-        const bubble = (hash & 7) === 0;
-        data[p] = bubble ? 175 : 88;
-        data[p + 1] = bubble ? 255 : 228;
-        data[p + 2] = bubble ? 110 : 54;
-        data[p + 3] = Math.round(90 + ratio * 150);
+        // Calm toxic-green puddle fading smoothly over ~3s
+        const ratio = sMax[i] > 0 ? Math.max(0.18, Math.min(1, sHp[i] / sMax[i])) : 1;
+        data[p] = Math.max(40, 72 + grain);
+        data[p + 1] = Math.min(238, 206 + grain);
+        data[p + 2] = Math.max(26, 48 + grain);
+        data[p + 3] = Math.round(95 + ratio * 140);
+      } else if (st === SURFACE_IDS.POISON) {
+        // Calm contiguous toxic-purple poison stream
+        const wearRatio = sMax[i] > 0 ? Math.max(0.35, Math.min(1, sHp[i] / sMax[i])) : 1;
+        data[p] = Math.min(190, 134 + grain);
+        data[p + 1] = Math.max(24, 44 + grain);
+        data[p + 2] = Math.min(225, 188 + grain);
+        data[p + 3] = Math.round(135 + wearRatio * 105);
       } else if (st === SURFACE_IDS.LIGHTNING) {
-        // Crackling light-blue & yellow lightning line
-        const phase = hash & 3;
-        if (phase === 0) {
-          data[p] = 255;
-          data[p + 1] = 242;
-          data[p + 2] = 96;
-        } else if (phase === 1) {
-          data[p] = 168;
-          data[p + 1] = 244;
-          data[p + 2] = 255;
-        } else {
-          data[p] = 56;
-          data[p + 1] = 212;
-          data[p + 2] = 255;
-        }
-        data[p + 3] = 248;
+        // Completely transparent base: free jagged pixel electricity renders cleanly in Renderer
+        data[p + 3] = 0;
       }
     }
 
