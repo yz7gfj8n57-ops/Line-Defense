@@ -2,6 +2,7 @@ import { WORLD } from './config.js';
 
 /**
  * Unified Pointer Events controller for smooth touch & mouse drawing.
+ * Supports freehand mode and "Lineal-Zwang" straight-line mode (drag preview -> commit on release).
  */
 export class InputHandler {
   constructor(canvas, callbacks) {
@@ -10,6 +11,9 @@ export class InputHandler {
     this.activePointerId = null;
     this.lastX = 0;
     this.lastY = 0;
+    this.rulerActive = false;
+    this.rulerStartX = 0;
+    this.rulerStartY = 0;
 
     this.onPointerDown = this.onPointerDown.bind(this);
     this.onPointerMove = this.onPointerMove.bind(this);
@@ -32,6 +36,16 @@ export class InputHandler {
     };
   }
 
+  isRulerMode() {
+    return typeof this.callbacks.isRulerMode === 'function' && this.callbacks.isRulerMode();
+  }
+
+  emitRulerPreview(line) {
+    if (typeof this.callbacks.onRulerPreview === 'function') {
+      this.callbacks.onRulerPreview(line);
+    }
+  }
+
   onPointerDown(event) {
     if (event.target !== this.canvas) return;
     if (!this.callbacks.canDraw()) return;
@@ -51,22 +65,43 @@ export class InputHandler {
     const pos = this.toWorldCoords(event);
     this.lastX = pos.x;
     this.lastY = pos.y;
-    this.callbacks.onStrokeSegment(pos.x, pos.y, pos.x, pos.y);
+
+    if (this.isRulerMode()) {
+      this.rulerActive = true;
+      this.rulerStartX = pos.x;
+      this.rulerStartY = pos.y;
+      this.emitRulerPreview({ x0: pos.x, y0: pos.y, x1: pos.x, y1: pos.y });
+    } else {
+      this.rulerActive = false;
+      this.callbacks.onStrokeSegment(pos.x, pos.y, pos.x, pos.y);
+    }
   }
 
   onPointerMove(event) {
     if (event.pointerId !== this.activePointerId) return;
     if (!this.callbacks.canDraw()) {
-      this.activePointerId = null;
+      this.cancelStroke();
       return;
     }
 
     event.preventDefault();
 
+    if (this.rulerActive) {
+      const pos = this.toWorldCoords(event);
+      this.lastX = pos.x;
+      this.lastY = pos.y;
+      this.emitRulerPreview({
+        x0: this.rulerStartX,
+        y0: this.rulerStartY,
+        x1: pos.x,
+        y1: pos.y,
+      });
+      return;
+    }
+
     // Use coalesced events if available for ultra-smooth high-Hz curves on mobile
-    const events = typeof event.getCoalescedEvents === 'function'
-      ? event.getCoalescedEvents()
-      : [event];
+    const events =
+      typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : [event];
     const list = events.length > 0 ? events : [event];
 
     for (let i = 0; i < list.length; i++) {
@@ -79,7 +114,16 @@ export class InputHandler {
 
   onPointerUp(event) {
     if (event.pointerId !== this.activePointerId) return;
+
+    const wasRuler = this.rulerActive;
+    const startX = this.rulerStartX;
+    const startY = this.rulerStartY;
+    const pos = this.toWorldCoords(event);
+
     this.activePointerId = null;
+    this.rulerActive = false;
+    this.emitRulerPreview(null);
+
     try {
       if (this.canvas.hasPointerCapture(event.pointerId)) {
         this.canvas.releasePointerCapture(event.pointerId);
@@ -87,9 +131,15 @@ export class InputHandler {
     } catch {
       // Ignore
     }
+
+    if (wasRuler && event.type === 'pointerup' && this.callbacks.canDraw()) {
+      this.callbacks.onStrokeSegment(startX, startY, pos.x, pos.y);
+    }
   }
 
   cancelStroke() {
     this.activePointerId = null;
+    this.rulerActive = false;
+    this.emitRulerPreview(null);
   }
 }
