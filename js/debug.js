@@ -15,7 +15,7 @@ import {
 } from './config.js';
 import { PHASE } from './state.js';
 
-const SPECIAL_STROKES = ['oil', 'fire', 'acid', 'poison', 'lightning', 'steel'];
+const SPECIAL_STROKES = ['oil', 'fire', 'acid', 'poison', 'lightning', 'steel', 'ice', 'gravity'];
 
 function injectStyles() {
   if (document.getElementById('dev-panel-styles')) return;
@@ -205,6 +205,8 @@ export function mountDebugPanel(game) {
   btnResetSave.textContent = 'Save Reset';
   btnResetSave.addEventListener('click', () => {
     window.localStorage.removeItem('strich_verteidigung_save_v1');
+    window.localStorage.removeItem('strich_verteidigung_run_v1');
+    window.localStorage.removeItem('strich_verteidigung_bestiary_v1');
     window.location.reload();
   });
 
@@ -245,6 +247,9 @@ export function mountDebugPanel(game) {
   btnWin.textContent = 'Welle gewinnen';
   btnWin.addEventListener('click', () => {
     ensureInRun();
+    if (game.waveConfig?.isBossWave) {
+      game.lastWaveBossSlainByCombat = true;
+    }
     game.handleWaveCleared();
     syncToggleStates();
   });

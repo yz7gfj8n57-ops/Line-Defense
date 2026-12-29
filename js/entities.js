@@ -49,6 +49,9 @@ export class EntityManager {
     this.particles = [];
     this.explosions = [];
     this.lightningBolts = [];
+    this.healRings = [];
+    this.eraseCones = [];
+    this.floatingPopups = [];
     this.spawnQueue = [];
     this.spawnTimer = 0;
     this.spawnInterval = 0.2;
@@ -57,7 +60,43 @@ export class EntityManager {
     this.waveEnemySpeed = 72;
     this.waveWallDamageScale = 1;
     this.pendingShake = 0;
+    this.pendingSfx = [];
+    this.waveKillCounter = 0;
+    this.bossSlainByCombat = false;
+    this.hochspannungsPolCooldown = 0;
+    this.implosionCooldown = 0;
+    this.popupLastTime = new Map();
+    this.pendingSpawnEvents = [];
+    this.pendingKillEvents = [];
     this.sepGrid = new SeparationGrid();
+  }
+
+  consumeBestiaryEvents() {
+    if (this.pendingSpawnEvents.length === 0 && this.pendingKillEvents.length === 0) {
+      return null;
+    }
+    const spawned = this.pendingSpawnEvents.splice(0, this.pendingSpawnEvents.length);
+    const killed = this.pendingKillEvents.splice(0, this.pendingKillEvents.length);
+    return { spawned, killed };
+  }
+
+  /**
+   * Spawns a crisp, throttled rising retro pixel status pop-up (max 7 active, 240 ms dedup/key).
+   */
+  spawnPopup(x, y, textKey, color = '#ffffff') {
+    if (this.floatingPopups.length >= 7) return;
+    const now = performance.now();
+    const last = this.popupLastTime.get(textKey) || 0;
+    if (now - last < 240) return;
+    this.popupLastTime.set(textKey, now);
+    this.floatingPopups.push({
+      x: Math.max(36, Math.min(WORLD.width - 36, Math.round(x))),
+      y: Math.max(54, Math.min(WORLD.height - 40, Math.round(y))),
+      textKey,
+      color,
+      life: 0.68,
+      maxLife: 0.68,
+    });
   }
 
   addShake(amount) {
@@ -72,15 +111,39 @@ export class EntityManager {
     return val;
   }
 
+  queueSfx(name) {
+    if (!this.pendingSfx.includes(name)) {
+      this.pendingSfx.push(name);
+    }
+  }
+
+  consumeSfx() {
+    if (this.pendingSfx.length === 0) return null;
+    const list = this.pendingSfx.slice();
+    this.pendingSfx.length = 0;
+    return list;
+  }
+
   reset() {
     this.enemies.length = 0;
     this.particles.length = 0;
     this.explosions.length = 0;
     this.lightningBolts.length = 0;
+    this.healRings.length = 0;
+    this.eraseCones.length = 0;
+    this.floatingPopups.length = 0;
+    this.popupLastTime.clear();
+    this.pendingSpawnEvents.length = 0;
+    this.pendingKillEvents.length = 0;
     this.spawnQueue.length = 0;
     this.spawnTimer = 0;
     this.totalWaveEnemies = 0;
     this.pendingShake = 0;
+    this.pendingSfx.length = 0;
+    this.waveKillCounter = 0;
+    this.bossSlainByCombat = false;
+    this.hochspannungsPolCooldown = 0;
+    this.implosionCooldown = 0;
   }
 
   startWave(waveConfig) {
@@ -88,7 +151,18 @@ export class EntityManager {
     this.particles.length = 0;
     this.explosions.length = 0;
     this.lightningBolts.length = 0;
+    this.healRings.length = 0;
+    this.eraseCones.length = 0;
+    this.floatingPopups.length = 0;
+    this.popupLastTime.clear();
+    this.pendingSpawnEvents.length = 0;
+    this.pendingKillEvents.length = 0;
     this.spawnQueue.length = 0;
+    this.pendingSfx.length = 0;
+    this.waveKillCounter = 0;
+    this.bossSlainByCombat = false;
+    this.hochspannungsPolCooldown = 0;
+    this.implosionCooldown = 0;
     this.spawnInterval = waveConfig.spawnInterval;
     this.spawnTimer = 0.22;
     this.totalWaveEnemies = waveConfig.enemyCount;
@@ -121,6 +195,11 @@ export class EntityManager {
         wallDamage: bossDef.wallDamage * wallDamageScale,
         heartDamage: bossDef.heartDamage,
         heartPattern: bossDef.heartPattern || 'proportional',
+        flurryStrikes: bossDef.flurryStrikes || 3,
+        flurryInterval: bossDef.flurryInterval || 0.45,
+        drainInterval: bossDef.drainInterval || 0.9,
+        broodCount: bossDef.broodCount || 4,
+        broodType: bossDef.broodType || 'swarm',
         size: bossDef.size,
         flowWeight: fwMin + Math.random() * Math.max(0, fwMax - fwMin),
         chewCooldown: bossDef.chewCooldown,
@@ -141,6 +220,17 @@ export class EntityManager {
         gapHunter: Boolean(bossDef.gapHunter),
         elementResistMult: bossDef.elementResistMult || 1,
         mechanicalWeakMult: bossDef.mechanicalWeakMult || 1,
+        // Phase 4 new boss mechanics (Eraser & Chrono)
+        eraseInterval: bossDef.eraseInterval || 0,
+        eraseTelegraphDuration: bossDef.eraseTelegraphDuration || 0.72,
+        eraseRangePx: bossDef.eraseRangePx || 54,
+        eraseHalfAngleRad: bossDef.eraseHalfAngleRad || 0.68,
+        chronoInterval: bossDef.chronoInterval || 0,
+        chronoTelegraphDuration: bossDef.chronoTelegraphDuration || 0.68,
+        chronoBoostDuration: bossDef.chronoBoostDuration || 1.8,
+        chronoBoostMult: bossDef.chronoBoostMult || 1.55,
+        chronoCompanionCount: bossDef.chronoCompanionCount || 3,
+        chronoRewindHealRatio: bossDef.chronoRewindHealRatio || 0.1,
       });
       return;
     }
@@ -187,6 +277,21 @@ export class EntityManager {
         splitCount: def.splitCount || 0,
         canJumpWall: Boolean(def.canJumpWall),
         elementImmune: Boolean(def.elementImmune),
+        shieldElementHits: def.shieldElementHits || 0,
+        isCharger: Boolean(def.isCharger),
+        chargeMaxMult: def.chargeMaxMult || 1,
+        chargeRampRate: def.chargeRampRate || 0,
+        chargeWallBonus: def.chargeWallBonus || 0,
+        isHealer: Boolean(def.isHealer),
+        healInterval: def.healInterval || 0,
+        healRadius: def.healRadius || 0,
+        healAmount: def.healAmount || 0,
+        isAbsorber: Boolean(def.isAbsorber),
+        lightningResistMult: def.lightningResistMult || 1,
+        attractRadius: def.attractRadius || 0,
+        isPhaser: Boolean(def.isPhaser),
+        phaserChargeDuration: def.phaserChargeDuration || 0,
+        phaserMaxJumpPx: def.phaserMaxJumpPx || 26,
       };
     };
 
@@ -224,7 +329,7 @@ export class EntityManager {
   getActiveBoss() {
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
-      if (e.isBoss && !e.dead) return e;
+      if (e.isBoss && (!e.dead || e.dying)) return e;
     }
     return null;
   }
@@ -303,6 +408,20 @@ export class EntityManager {
       vyBias = -28;
       spreadSpeed = 46;
       lifeBase = 0.30;
+    } else if (wallTypeKey === 'ice') {
+      palette = ['#9be7ff', '#ffffff', '#4ea8c9', '#d4f6ff'];
+      count = 5;
+      gravity = 115;
+      vyBias = -22;
+      spreadSpeed = 42;
+      lifeBase = 0.36;
+    } else if (wallTypeKey === 'gravity') {
+      palette = ['#0d0a14', '#e03c8a', '#ff7eb6', '#ffffff'];
+      count = 6;
+      gravity = -40;
+      vyBias = -6;
+      spreadSpeed = 42;
+      lifeBase = 0.34;
     } else {
       // Standard LCD stone wall crumbs — heavy tactile masonry chips
       palette = ['#384830', '#162014', '#6b7d5e', '#4c5e42'];
@@ -340,8 +459,9 @@ export class EntityManager {
       maxLife: 0.28,
       style,
     });
-    // Crisp, subtle screen-shake on Sprenger / Acid / Boss explosions
+    // Crisp, subtle screen-shake & retro boom SFX on Sprenger / Acid / Fireburst / Boss explosions
     this.addShake(Math.min(5.0, 2.0 + radiusPx * 0.085));
+    this.queueSfx('explosion');
   }
 
   spawnLightningBolt(points, color = '#59e5ff') {
@@ -386,9 +506,43 @@ export class EntityManager {
       jumpEndY: 0,
       jumpHeight: 0,
       elementImmune: Boolean(base.elementImmune),
+      shieldBroken: false,
+      shieldHitsLeft: base.shieldElementHits || 0,
+      shieldHitCooldown: 0,
+      // Phase 3 new tactical enemy fields
+      isCharger: Boolean(base.isCharger),
+      chargeMaxMult: base.chargeMaxMult || 1,
+      chargeRampRate: base.chargeRampRate || 0,
+      chargeWallBonus: base.chargeWallBonus || 0,
+      chargeRatio: 0,
+      isHealer: Boolean(base.isHealer),
+      healInterval: base.healInterval || 0,
+      healRadius: base.healRadius || 0,
+      healAmount: base.healAmount || 0,
+      healTimer: base.healInterval ? base.healInterval * (0.55 + Math.random() * 0.4) : 0,
+      isAbsorber: Boolean(base.isAbsorber),
+      lightningResistMult: base.lightningResistMult || 1,
+      attractRadius: base.attractRadius || 0,
+      isPhaser: Boolean(base.isPhaser),
+      phaserChargeDuration: base.phaserChargeDuration || 0.8,
+      phaserMaxJumpPx: base.phaserMaxJumpPx || 26,
+      phaserCharging: false,
+      phaserChargeTimer: 0,
+      phaserDirX: 0,
+      phaserDirY: 1,
+      hasPhasedJump: false,
       bossId: base.bossId || null,
       bossLabel: base.bossLabel || '',
       heartPattern: base.heartPattern || 'proportional',
+      flurryStrikes: base.flurryStrikes || 3,
+      flurryInterval: base.flurryInterval || 0.45,
+      flurryRemaining: 0,
+      flurryTimer: 0,
+      drainInterval: base.drainInterval || 0.9,
+      drainingHeart: false,
+      drainTimer: 0,
+      broodCount: base.broodCount || 4,
+      broodType: base.broodType || 'swarm',
       spawnSwarmThreshold: base.spawnSwarmThreshold || 0,
       spawnSwarmCount: base.spawnSwarmCount || 0,
       nextSwarmThreshold: base.spawnSwarmThreshold ? 1 - base.spawnSwarmThreshold : -1,
@@ -406,6 +560,32 @@ export class EntityManager {
       gapHunter: Boolean(base.gapHunter),
       elementResistMult: base.elementResistMult || 1,
       mechanicalWeakMult: base.mechanicalWeakMult || 1,
+      // Boss telegraph, Phase-2 smoke, 0.9s multi-explosion death & new boss state
+      telegraphTimer: 0,
+      telegraphAction: null,
+      dying: false,
+      deathTimer: 0,
+      deathBurstTimer: 0,
+      smokeTimer: 0,
+      eraseInterval: base.eraseInterval || 0,
+      eraseTelegraphDuration: base.eraseTelegraphDuration || 0.72,
+      eraseRangePx: base.eraseRangePx || 54,
+      eraseHalfAngleRad: base.eraseHalfAngleRad || 0.68,
+      eraseTimer: base.eraseInterval ? base.eraseInterval * 0.7 : 0,
+      chronoInterval: base.chronoInterval || 0,
+      chronoTelegraphDuration: base.chronoTelegraphDuration || 0.68,
+      chronoBoostDuration: base.chronoBoostDuration || 1.8,
+      chronoBoostMult: base.chronoBoostMult || 1.55,
+      chronoCompanionCount: base.chronoCompanionCount || 3,
+      chronoRewindHealRatio: base.chronoRewindHealRatio || 0.1,
+      chronoTimer: base.chronoInterval ? base.chronoInterval * 0.65 : 0,
+      rewindTriggered: false,
+      rewindGlitchTimer: 0,
+      speedBoostTimer: base.speedBoostTimer || 0,
+      speedBoostMult: base.speedBoostMult || 1,
+      zeitlupeSlowTimer: 0,
+      zeitlupeTriggered: false,
+      dustTimer: 0,
       gnawingHeart: false,
       gnawTimer: 0,
       materializeFlash: 0,
@@ -415,9 +595,17 @@ export class EntityManager {
       burnTimer: 0,
       burnPermanent: false,
       corroded: false,
+      acidStacks: 0,
       poisonTimer: 0,
+      poisonStacks: 0,
       hasBeenPoisoned: false,
       poisonSpreadCooldown: 0.2,
+      chillTimer: 0,
+      inGravityField: false,
+      gravityPullTimer: 0,
+      gravityImmuneTimer: 0,
+      gravityReleaseBoostTimer: 0,
+      lastDamageWasLightning: false,
       stunTimer: 0,
       stunImmuneTimer: 0,
       acidFlash: 0,
@@ -425,7 +613,14 @@ export class EntityManager {
       fireWearCooldown: 0,
       acidWearCooldown: 0,
       poisonWearCooldown: 0,
+      iceWearCooldown: 0,
+      gravityWearCooldown: 0,
       shockCooldown: 0,
+      tarSporeCooldown: 0,
+      stuckTimer: 0,
+      stuckAnchorX: base.x,
+      stuckAnchorY: base.y,
+      forceFlowTimer: 0,
       fireburstCooldown: 0,
       sparkCooldown: Math.random() * 0.2,
       driftPhase: Math.random() * Math.PI * 2,
@@ -464,6 +659,7 @@ export class EntityManager {
         fanTimer: spec.isBoss ? 0.4 : SWARM.spawnFanDuration,
       })
     );
+    this.pendingSpawnEvents.push({ type: spec.type, bossId: spec.bossId || null });
   }
 
   /**
@@ -489,7 +685,7 @@ export class EntityManager {
         let j = sepHeads[rowOff + nx];
         while (j !== -1) {
           const target = enemies[j];
-          if (!target.dead && !target.isPhased && target.jumpTimer <= 0) {
+          if (!target.dead && !target.dying && !target.isPhased && target.jumpTimer <= 0) {
             const dx = target.x - x;
             const dy = target.y - y;
             const dSq = dx * dx + dy * dy;
@@ -504,11 +700,47 @@ export class EntityManager {
   }
 
   /**
-   * Koloss boss mechanic: sheds small Swarm pixels as it takes damage.
+   * Boss damage triggers:
+   * - Koloss sheds Swarm pixels every 12% HP lost
+   * - Chrono-Uhrwerk triggers a one-time <50% HP Rewind Glitch (steps back, shifts lane, +10% heal reduced by Poison!)
    */
   checkBossDamageTriggers(e, grid, pendingSpawns) {
-    if (!e.isBoss || e.spawnSwarmThreshold <= 0 || e.dead) return;
+    if (!e.isBoss || e.dead || e.dying) return;
     const ratio = e.hp / Math.max(1, e.maxHp);
+
+    // Chrono-Uhrwerk: one-time <50% HP Rewind Glitch
+    if (e.bossId === 'chrono' && !e.rewindTriggered && e.hp > 0 && ratio < 0.5) {
+      e.rewindTriggered = true;
+      e.rewindGlitchTimer = 0.48;
+      // Rewind slightly up & shift lane away from current wall focus
+      const prevX = e.x;
+      const prevY = e.y;
+      e.y = Math.max(30, e.y - 30);
+      const shiftDir = e.x < WORLD.width * 0.5 ? 1 : -1;
+      e.x = Math.max(28, Math.min(WORLD.width - 28, e.x + shiftDir * 34));
+
+      // One-time ~10% HP rewind heal (Poison applies -60% Anti-Heal!)
+      const antiHeal = e.poisonTimer > 0 ? 0.4 : 1.0;
+      const healAmt = Math.max(2, Math.round(e.maxHp * (e.chronoRewindHealRatio || 0.1) * antiHeal));
+      e.hp = Math.min(e.maxHp, e.hp + healAmt);
+
+      this.healRings.push({
+        x: prevX,
+        y: prevY,
+        maxRadius: 56,
+        life: 0.42,
+        maxLife: 0.42,
+        color: '#38bdf8',
+      });
+      this.spawnLightningBolt([{ x: prevX, y: prevY }, { x: e.x, y: e.y }], '#38bdf8');
+      this.spawnImpactParticles(e.x, e.y, '#38bdf8', 10, 1.3);
+      this.spawnImpactParticles(e.x, e.y, '#f2d06b', 8, 1.15);
+      this.spawnPopup(e.x, e.y - 16, 'fx.rewind', '#f2d06b');
+      this.addShake(2.6);
+      this.queueSfx('timeWarp');
+    }
+
+    if (e.spawnSwarmThreshold <= 0) return;
     let safety = 0;
     while (ratio <= e.nextSwarmThreshold && e.nextSwarmThreshold > 0.02 && safety < 3) {
       e.nextSwarmThreshold -= e.spawnSwarmThreshold;
@@ -518,9 +750,26 @@ export class EntityManager {
   }
 
   /**
-   * Spawns minion enemies (Swarm for Koloss; Ghosts & Splitters for Schwarm-Mutter) near a boss.
+   * Starts the epic 0.92s multi-explosion Boss Death finale (5 staggered explosions + shake)
+   * before marking the boss dead and triggering wave clear / boss card unlock!
    */
-  spawnBossMinion(boss, typeKey, count, grid, pendingSpawns) {
+  startBossDeath(e) {
+    if (e.dying || e.dead) return;
+    e.hp = 0;
+    e.dying = true;
+    e.deathTimer = 0.92;
+    e.deathBurstTimer = 0;
+    e.gnawingHeart = false;
+    e.telegraphTimer = 0;
+    e.telegraphAction = null;
+    this.bossSlainByCombat = true;
+    this.addShake(4.2);
+  }
+
+  /**
+   * Spawns minion enemies (Swarm for Koloss & Chrono; Ghosts & Splitters for Schwarm-Mutter) near a boss.
+   */
+  spawnBossMinion(boss, typeKey, count, grid, pendingSpawns, extraProps = null) {
     const def = ENEMY_TYPES[typeKey] || ENEMY_TYPES.swarm;
     const cols = grid.cols;
     const wallHp = grid.wallHp;
@@ -532,8 +781,8 @@ export class EntityManager {
       const angle = baseAngle + (k * Math.PI * 2) / Math.max(1, count);
       const dirX = Math.cos(angle);
       const dirY = Math.sin(angle);
-      let sx = Math.max(8, Math.min(WORLD.width - 8, boss.x + dirX * 12));
-      let sy = Math.max(8, Math.min(WORLD.height - 8, boss.y + dirY * 12));
+      let sx = Math.max(8, Math.min(WORLD.width - 8, boss.x + dirX * 14));
+      let sy = Math.max(8, Math.min(WORLD.height - 8, boss.y + dirY * 14));
 
       if (wallHp[grid.worldToCellY(sy) * cols + grid.worldToCellX(sx)] > 0) {
         sx = boss.x;
@@ -567,6 +816,7 @@ export class EntityManager {
           fanX: dirX,
           fanY: dirY,
           fanTimer: 0.3,
+          ...(extraProps || {}),
         })
       );
     }
@@ -575,25 +825,307 @@ export class EntityManager {
   }
 
   /**
-   * Applies damage to an enemy, honoring Acid Rüstungsbruch (+50 %) & Magier element resistance (-50 %).
+   * Acid Debuff multiplier: +50 % incoming damage at 1 stack, +75 % at 2, +100 % at 3 (Doppel-Destillat).
    */
-  applyDamageToEnemy(e, rawDamage, isElemental, grid, mods, pendingSpawns, chainDepth = 0) {
-    if (e.dead || rawDamage <= 0) return false;
-    if (isElemental && e.elementImmune) return false;
+  getAcidDamageAmp(e) {
+    if (!e.corroded) return 1;
+    const stacks = Math.max(1, e.acidStacks || 1);
+    return (
+      WALL_TYPES.acid.corrodedDamageMult +
+      (stacks - 1) * (WALL_TYPES.acid.corrodedStackDamageBonus || 0.25)
+    );
+  }
 
-    const resistMult = isElemental ? e.elementResistMult || 1 : 1;
-    const armorMult = e.corroded ? WALL_TYPES.acid.corrodedDamageMult : 1;
-    e.hp -= rawDamage * resistMult * armorMult;
+  /**
+   * Acid Debuff wall-damage reduction: corroded enemies deal −20 % wall damage (−27.5 % / −35 % with stacks).
+   */
+  getEnemyWallDamage(e, baseDmg = e.wallDamage) {
+    if (!e.corroded) return baseDmg;
+    const stacks = Math.max(1, e.acidStacks || 1);
+    const mult = Math.max(
+      0.55,
+      (WALL_TYPES.acid.corrodedWallDamageMult || 0.8) -
+        (stacks - 1) * (WALL_TYPES.acid.corrodedStackWallDebuff || 0.075)
+    );
+    return baseDmg * mult;
+  }
+
+  /**
+   * Shatters a Schild-Träger's element-immunity shield with crisp blue/silver pixel shards.
+   */
+  breakShield(e) {
+    if (!e || e.shieldBroken || !e.elementImmune) return;
+    e.shieldBroken = true;
+    e.elementImmune = false;
+    e.shieldHitsLeft = 0;
+    e.hitFlash = 1.0;
+    this.spawnImpactParticles(e.x, e.y, '#8fb8eb', 8, 1.35);
+    this.spawnImpactParticles(e.x, e.y, '#ffffff', 5, 1.15);
+    this.spawnPopup(e.x, e.y - 10, 'fx.shieldBreak', '#7ce8ff');
+    this.queueSfx('wallHit');
+  }
+
+  /**
+   * Schild-Träger absorbs up to 3 elemental hits (throttled) before its shield breaks!
+   */
+  absorbShieldElementHit(e) {
+    if (!e || !e.elementImmune || e.shieldBroken) return;
+    if (e.shieldHitCooldown > 0) return;
+    e.shieldHitCooldown = 0.22;
+    e.hitFlash = Math.max(e.hitFlash, 0.55);
+    this.spawnImpactParticles(e.x, e.y, '#8fb8eb', 3, 0.85);
+    if (e.shieldHitsLeft > 0) {
+      e.shieldHitsLeft -= 1;
+      if (e.shieldHitsLeft <= 0) {
+        this.breakShield(e);
+      }
+    }
+  }
+
+  /**
+   * Synergy Implosions-Wall (Gravitation + Mauer): when a Standard Wall cell breaks inside
+   * a Gravity field, the breach collapses inward, pulling nearby foes tight & crushing them!
+   */
+  triggerWallImplosion(x, y, grid, mods, pendingSpawns) {
+    if (!mods.hasImplosionsWall || this.implosionCooldown > 0) return;
+    const gDef = WALL_TYPES.gravity;
+    const radius = gDef.implosionRadius || 44;
+    if (!grid.hasGravityNear(x, y, radius)) return;
+
+    this.implosionCooldown = 0.45;
+    const dmg = (gDef.implosionDamage || 2.8) * mods.wallDamageMult;
+    const pullDist = gDef.implosionPullStrength || 22;
+
+    this.healRings.push({
+      x,
+      y,
+      maxRadius: radius,
+      life: 0.34,
+      maxLife: 0.34,
+      color: '#e03c8a',
+    });
+    this.spawnImpactParticles(x, y, '#0d0a14', 8, 1.3);
+    this.spawnImpactParticles(x, y, '#ff7eb6', 7, 1.25);
+    this.spawnPopup(x, y - 10, 'fx.implode', '#ff7eb6');
+    this.addShake(2.2);
+    this.queueSfx('explosion');
+
+    this.forEachNearbyEnemy(x, y, radius, (target) => {
+      const dx = x - target.x;
+      const dy = y - target.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 2) {
+        const pull = Math.min(d * 0.72, pullDist * (target.isBoss ? 0.35 : 1));
+        target.x = Math.max(6, Math.min(WORLD.width - 6, target.x + (dx / d) * pull));
+        target.y = Math.max(6, Math.min(WORLD.height - 6, target.y + (dy / d) * pull));
+      }
+      if (target.isCharger) target.chargeRatio = 0;
+      this.applyDamageToEnemy(target, dmg, false, grid, mods, pendingSpawns, 1, 'explosion');
+    });
+  }
+
+  /**
+   * Applies damage to an enemy, honoring Acid Rüstungsbruch (+50 % / +75 % / +100 %),
+   * Frost Brittle (+35 % vs walls/steel/explosions), Öl-Sumpf (+30 % Fire), Ereignishorizont (+35 % DoTs),
+   * Katalysator (+35 % vs armored/Boss), Blitzableiter (−78 % Lightning) & Magier resist (−50 %).
+   */
+  applyDamageToEnemy(
+    e,
+    rawDamage,
+    isElemental,
+    grid,
+    mods,
+    pendingSpawns,
+    chainDepth = 0,
+    dmgTag = 'normal'
+  ) {
+    if (e.dead || e.dying || rawDamage <= 0) return false;
+    if (isElemental && e.elementImmune) {
+      this.absorbShieldElementHit(e);
+      return false;
+    }
+
+    let mult = isElemental ? e.elementResistMult || 1 : 1;
+    if (e.corroded) {
+      mult *= this.getAcidDamageAmp(e);
+    }
+    if (
+      e.chillTimer > 0 &&
+      (dmgTag === 'wall' || dmgTag === 'steel' || dmgTag === 'explosion')
+    ) {
+      mult *= WALL_TYPES.ice.brittleDamageMult;
+    }
+    if (dmgTag === 'lightning' && e.isAbsorber) {
+      mult *= e.lightningResistMult;
+    }
+    if (dmgTag === 'fire' && e.isOiled && mods.hasOelSumpf) {
+      mult *= 1.3;
+    }
+    if (
+      e.inGravityField &&
+      mods.hasEreignishorizont &&
+      (dmgTag === 'fire' || dmgTag === 'acid' || dmgTag === 'poison')
+    ) {
+      mult *= WALL_TYPES.gravity.horizonDotMult;
+    }
+    if (
+      dmgTag === 'acid' &&
+      mods.hasKatalysator &&
+      (e.type === 'brecher' || e.type === 'schild' || e.isBoss)
+    ) {
+      mult *= 1.35;
+    }
+
+    e.hp -= rawDamage * mult;
     e.hitFlash = Math.max(e.hitFlash, 0.75);
+    e.lastDamageWasLightning = dmgTag === 'lightning';
+
+    // Physical damage breaks Schild-Träger's shield once below 50 % HP!
+    if (!isElemental && e.elementImmune && !e.shieldBroken && e.hp > 0 && e.hp <= e.maxHp * 0.5) {
+      this.breakShield(e);
+    }
 
     this.checkBossDamageTriggers(e, grid, pendingSpawns);
 
     if (e.hp <= 0) {
-      e.dead = true;
-      this.onEnemyKilled(e, grid, mods, pendingSpawns, chainDepth);
+      if (e.isBoss) {
+        this.startBossDeath(e);
+      } else {
+        e.dead = true;
+        this.onEnemyKilled(e, grid, mods, pendingSpawns, chainDepth);
+      }
       return true;
     }
     return false;
+  }
+
+  /**
+   * Synergy: Thermoschock — Fire hitting a chilled enemy triggers an instant steam blast
+   * and consumes the Frost status.
+   */
+  triggerThermoShock(x, y, grid, mods, pendingSpawns, chainDepth = 0) {
+    const iceDef = WALL_TYPES.ice;
+    const radius = iceDef.thermoRadius * (mods.hasSetInferno ? 1.15 : 1);
+    const dmg = iceDef.thermoDamage * mods.elementDamageMult;
+
+    this.spawnExplosionEffect(x, y, radius, 'steam');
+    this.spawnImpactParticles(x, y, '#ffffff', 10, 1.4);
+    this.spawnImpactParticles(x, y, '#9be7ff', 7, 1.2);
+    this.spawnPopup(x, y - 10, 'fx.thermo', '#9be7ff');
+
+    this.forEachNearbyEnemy(x, y, radius, (target) => {
+      if (target.elementImmune) return;
+      this.applyDamageToEnemy(
+        target,
+        dmg,
+        true,
+        grid,
+        mods,
+        pendingSpawns,
+        chainDepth + 1,
+        'explosion'
+      );
+    });
+  }
+
+  /**
+   * Upgrade: Eissplitter — dying chilled enemy fires 3 ice shards chilling & lightly damaging nearby enemies.
+   */
+  triggerIceShards(e, grid, mods, pendingSpawns, chainDepth = 0) {
+    const iceDef = WALL_TYPES.ice;
+    const dmg = iceDef.shardDamage * mods.elementDamageMult;
+    const candidates = [];
+
+    this.forEachNearbyEnemy(e.x, e.y, iceDef.shardRadius, (target, idx, dSq) => {
+      if (target === e || target.elementImmune) return;
+      candidates.push({ target, dSq });
+    });
+    candidates.sort((a, b) => a.dSq - b.dSq);
+
+    const hitCount = Math.min(iceDef.shardCount, candidates.length);
+    const durMult = (mods.hasZeitlupe ? 1.25 : 1.0) * (mods.hasSetStorm ? 1.2 : 1.0);
+    for (let k = 0; k < hitCount; k++) {
+      const t = candidates[k].target;
+      // Symmetric Thermoschock: Ice shards hitting a burning foe trigger steam blast!
+      if (mods.hasThermoschock && (t.burnTimer > 0 || t.burnPermanent) && chainDepth < 2) {
+        t.burnTimer = 0;
+        t.burnPermanent = false;
+        this.triggerThermoShock(t.x, t.y, grid, mods, pendingSpawns, chainDepth + 1);
+      } else {
+        t.chillTimer = Math.max(t.chillTimer, iceDef.shardChillDuration * durMult);
+      }
+      if (t.isCharger) t.chargeRatio = 0;
+      if (t.speedBoostTimer > 0) t.speedBoostTimer = 0;
+      if (t.phaserCharging) {
+        t.phaserCharging = false;
+        t.phaserChargeTimer = 0;
+      }
+      this.spawnLightningBolt([{ x: e.x, y: e.y }, { x: t.x, y: t.y }], '#9be7ff');
+      this.spawnImpactParticles(t.x, t.y, '#9be7ff', 4, 1.0);
+      this.applyDamageToEnemy(t, dmg, true, grid, mods, pendingSpawns, chainDepth + 1, 'ice');
+    }
+    this.spawnImpactParticles(e.x, e.y, '#d4f6ff', 6, 1.25);
+  }
+
+  /**
+   * Healer enemy: pulses a visible pixel healing ring every ~3s healing nearby allies.
+   * Poison applies −60 % Anti-Heal!
+   */
+  triggerHealerPulse(healer) {
+    const radius = healer.healRadius || 56;
+    const baseHeal = healer.healAmount || 2.2;
+    const healerPoisoned = healer.poisonTimer > 0;
+
+    this.healRings.push({
+      x: healer.x,
+      y: healer.y,
+      maxRadius: radius,
+      life: 0.48,
+      maxLife: 0.48,
+      color: healerPoisoned ? '#9b59b6' : '#4ade80',
+    });
+    this.queueSfx('healPulse');
+
+    this.forEachNearbyEnemy(healer.x, healer.y, radius, (ally) => {
+      if (ally.hp >= ally.maxHp) return;
+      const antiHeal = healerPoisoned || ally.poisonTimer > 0 ? 0.4 : 1.0;
+      const healAmt = baseHeal * antiHeal;
+      ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
+      this.spawnImpactParticles(ally.x, ally.y, antiHeal < 1 ? '#b854f0' : '#4ade80', 2, 0.55);
+    });
+  }
+
+  /**
+   * Shop Legendary Card: Blut-Tinte — when the Heart takes damage, a crimson shockwave
+   * knocks nearby enemies backward!
+   */
+  triggerHeartKnockback(heartRadius) {
+    const radius = Math.max(96, heartRadius + 82);
+    this.healRings.push({
+      x: HEART.x,
+      y: HEART.y,
+      maxRadius: radius,
+      life: 0.36,
+      maxLife: 0.36,
+      color: '#df2929',
+    });
+    this.spawnImpactParticles(HEART.x, HEART.y, '#ff6b6b', 12, 1.6);
+
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (e.dead || e.isPhased) continue;
+      const dx = e.x - HEART.x;
+      const dy = e.y - HEART.y;
+      const d = Math.hypot(dx, dy);
+      if (d > radius) continue;
+      const nx = d > 0.01 ? dx / d : 0;
+      const ny = d > 0.01 ? dy / d : -1;
+      const push = e.isBoss ? 18 : 42;
+      e.x = Math.max(8, Math.min(WORLD.width - 8, e.x + nx * push));
+      e.y = Math.max(8, Math.min(WORLD.height - 8, e.y + ny * push));
+      if (e.isCharger) e.chargeRatio = 0;
+      e.hitFlash = 0.6;
+    }
   }
 
   /**
@@ -602,18 +1134,19 @@ export class EntityManager {
   triggerFireburst(x, y, grid, mods, pendingSpawns, chainDepth = 0) {
     const oilDef = WALL_TYPES.oil;
     const fireDef = WALL_TYPES.fire;
-    const radius = oilDef.fireburstRadius;
+    const radius = oilDef.fireburstRadius * (mods.hasSetInferno ? 1.15 : 1);
     const dmg = oilDef.fireburstDamage * mods.elementDamageMult;
+    const fireDur = fireDef.burnDuration * (mods.hasSetInferno ? 1.2 : 1);
 
     this.spawnExplosionEffect(x, y, radius, 'fire');
     this.spawnImpactParticles(x, y, '#ff7b1c', 7, 1.3);
     this.spawnImpactParticles(x, y, '#ffe44d', 4, 1.0);
-    grid.igniteOilInRadius(x, y, radius, mods.hasNapalm ? 2 : 1);
+    grid.igniteOilInRadius(x, y, radius, (mods.hasNapalm ? 2 : 1) * (mods.hasSetInferno ? 1.2 : 1));
 
     this.forEachNearbyEnemy(x, y, radius, (target) => {
       if (target.elementImmune) return;
-      target.burnTimer = Math.max(target.burnTimer, fireDef.burnDuration);
-      this.applyDamageToEnemy(target, dmg, true, grid, mods, pendingSpawns, chainDepth + 1);
+      target.burnTimer = Math.max(target.burnTimer, fireDur);
+      this.applyDamageToEnemy(target, dmg, true, grid, mods, pendingSpawns, chainDepth + 1, 'explosion');
     });
   }
 
@@ -623,18 +1156,23 @@ export class EntityManager {
    */
   triggerAcidBlast(x, y, grid, mods, pendingSpawns, chainDepth = 0) {
     const acidDef = WALL_TYPES.acid;
-    const radius = acidDef.blastRadius * (mods.hasAcidBlast ? 1.45 : 1);
+    const radius =
+      acidDef.blastRadius *
+      (mods.hasAcidBlast ? 1.45 : 1) *
+      (mods.hasSetInferno ? 1.15 : 1);
     const dmg = acidDef.blastDamage * mods.elementDamageMult * (mods.hasAcidBlast ? 1.5 : 1);
 
     this.spawnExplosionEffect(x, y, radius, 'acid');
     this.spawnImpactParticles(x, y, '#72ff4d', 9, 1.45);
     this.spawnImpactParticles(x, y, '#ff8c1a', 6, 1.25);
+    this.spawnPopup(x, y - 10, 'fx.blast', '#82ff59');
 
     this.forEachNearbyEnemy(x, y, radius, (target) => {
       if (target.elementImmune) return;
       target.corroded = true;
+      target.acidStacks = Math.max(1, target.acidStacks || 1);
       target.acidFlash = 0.85;
-      this.applyDamageToEnemy(target, dmg, true, grid, mods, pendingSpawns, chainDepth + 1);
+      this.applyDamageToEnemy(target, dmg, true, grid, mods, pendingSpawns, chainDepth + 1, 'explosion');
     });
   }
 
@@ -643,8 +1181,9 @@ export class EntityManager {
    */
   triggerNapalmExplosion(x, y, grid, mods, pendingSpawns, chainDepth = 0) {
     const fireDef = WALL_TYPES.fire;
-    const radius = fireDef.napalmDeathRadius;
+    const radius = fireDef.napalmDeathRadius * (mods.hasSetInferno ? 1.15 : 1);
     const dmg = fireDef.napalmDeathDamage * mods.elementDamageMult;
+    const fireDur = fireDef.burnDuration * (mods.hasSetInferno ? 1.2 : 1);
 
     this.spawnExplosionEffect(x, y, radius, 'fire');
     this.spawnImpactParticles(x, y, '#ff5a14', 8, 1.35);
@@ -652,14 +1191,14 @@ export class EntityManager {
 
     this.forEachNearbyEnemy(x, y, radius, (target) => {
       if (target.elementImmune) return;
-      target.burnTimer = Math.max(target.burnTimer, fireDef.burnDuration);
-      this.applyDamageToEnemy(target, dmg, true, grid, mods, pendingSpawns, chainDepth + 1);
+      target.burnTimer = Math.max(target.burnTimer, fireDur);
+      this.applyDamageToEnemy(target, dmg, true, grid, mods, pendingSpawns, chainDepth + 1, 'explosion');
     });
   }
 
   /**
-   * Element: Blitz + Synergy Säure+Blitz (Korrosion: 2x HP/armor shred on corroded enemies).
-   * Shocks primary target and chains to up to 3 nearby neighbors with crisp pixel bolts.
+   * Element: Blitz + Säure+Blitz (Korrosion) + Blitzableiter (attracts hops & resists −78 %)
+   * + Überladung (+1 hop) + Hochspannungs-Pol (shocks ALL enemies in Gravity field simultaneously!).
    */
   triggerChainLightning(primary, primaryIndex, grid, mods, pendingSpawns) {
     const boltDef = WALL_TYPES.lightning;
@@ -676,44 +1215,137 @@ export class EntityManager {
       this.spawnImpactParticles(
         target.x,
         target.y,
-        isCorroded ? '#7dff7a' : '#59e5ff',
+        target.isAbsorber ? '#ffe74c' : isCorroded ? '#7dff7a' : '#59e5ff',
         isCorroded ? 6 : 4,
         1.15
       );
-      this.applyDamageToEnemy(target, totalDmg, true, grid, mods, pendingSpawns, 0);
+      // Shop Card Zündfunke: Lightning ignites nearby Oil slicks immediately!
+      if (mods.hasZuendfunke) {
+        grid.igniteOilInRadius(target.x, target.y, 26, mods.hasNapalm ? 2 : 1);
+      }
+      if (
+        this.applyDamageToEnemy(
+          target,
+          totalDmg,
+          true,
+          grid,
+          mods,
+          pendingSpawns,
+          0,
+          'lightning'
+        )
+      ) {
+        this.queueSfx('lightningKill');
+      }
+    };
+
+    const triggerGravityPoleIfHit = (sourceTarget) => {
+      if (!mods.hasHochspannungsPol || this.hochspannungsPolCooldown > 0) return;
+      if (!sourceTarget.inGravityField && !grid.hasGravityNear(sourceTarget.x, sourceTarget.y, 32)) {
+        return;
+      }
+      this.hochspannungsPolCooldown = 0.35;
+      const poleDmg = baseDmg * 0.9;
+      for (let k = 0; k < this.enemies.length; k++) {
+        const gTarget = this.enemies[k];
+        if (visited.has(k) || gTarget.dead || gTarget.dying || gTarget.isPhased || gTarget.elementImmune) {
+          continue;
+        }
+        if (!gTarget.inGravityField) continue;
+        visited.add(k);
+        this.spawnLightningBolt(
+          [{ x: sourceTarget.x, y: sourceTarget.y }, { x: gTarget.x, y: gTarget.y }],
+          '#ff7eb6'
+        );
+        shockTarget(gTarget, poleDmg);
+      }
     };
 
     shockTarget(primary, baseDmg);
+    triggerGravityPoleIfHit(primary);
+
+    // Blitzableiter (absorber) grounds/terminates the lightning chain immediately on contact!
+    if (primary.isAbsorber) {
+      this.spawnImpactParticles(primary.x, primary.y, '#ffe852', 7, 1.2);
+      return;
+    }
 
     let currentX = primary.x;
     let currentY = primary.y;
+    let prevChilled = primary.chillTimer > 0;
     let hopDmg = baseDmg;
+    let usedSuperconductor = false;
+    const maxHops = boltDef.chainTargets + (mods.hasUeberladung ? 1 : 0);
 
-    for (let hop = 0; hop < boltDef.chainTargets; hop++) {
-      hopDmg *= boltDef.chainFalloff;
+    const baseChainRadius = boltDef.chainRadius * (mods.hasSetStorm ? 1.15 : 1);
+    for (let hop = 0; hop < maxHops; hop++) {
+      const superRange =
+        mods.hasSupraleiter && prevChilled ? baseChainRadius * 1.5 : baseChainRadius;
+      const queryRadius = Math.max(superRange, 74);
+
       let bestTarget = null;
       let bestIdx = -1;
       let bestDistSq = Infinity;
 
-      this.forEachNearbyEnemy(currentX, currentY, boltDef.chainRadius, (cand, idx, dSq) => {
-        if (visited.has(idx) || cand.elementImmune) return;
-        if (dSq < bestDistSq) {
+      // Blitzableiter (absorber) attracts nearby chain lightning bolts onto itself first!
+      let absorberTarget = null;
+      let absorberIdx = -1;
+      let absorberDistSq = Infinity;
+
+      this.forEachNearbyEnemy(currentX, currentY, queryRadius, (cand, idx, dSq) => {
+        if (visited.has(idx)) return;
+        if (cand.elementImmune) return;
+        if (cand.isAbsorber && dSq <= cand.attractRadius * cand.attractRadius) {
+          if (dSq < absorberDistSq) {
+            absorberDistSq = dSq;
+            absorberTarget = cand;
+            absorberIdx = idx;
+          }
+          return;
+        }
+        // Supraleiter: chilled targets can also be reached from +50 % further away!
+        const allowedRadius =
+          mods.hasSupraleiter && (prevChilled || cand.chillTimer > 0)
+            ? baseChainRadius * 1.5
+            : baseChainRadius;
+        if (dSq <= allowedRadius * allowedRadius && dSq < bestDistSq) {
           bestDistSq = dSq;
           bestTarget = cand;
           bestIdx = idx;
         }
       });
 
+      if (absorberTarget) {
+        bestTarget = absorberTarget;
+        bestIdx = absorberIdx;
+      }
+
       if (!bestTarget) break;
+
+      const isSuperHop = mods.hasSupraleiter && (prevChilled || bestTarget.chillTimer > 0);
+      if (isSuperHop) {
+        usedSuperconductor = true;
+      } else {
+        hopDmg *= boltDef.chainFalloff;
+      }
+
       visited.add(bestIdx);
       boltPoints.push({ x: bestTarget.x, y: bestTarget.y });
       currentX = bestTarget.x;
       currentY = bestTarget.y;
+      prevChilled = bestTarget.chillTimer > 0;
       shockTarget(bestTarget, hopDmg);
+      triggerGravityPoleIfHit(bestTarget);
+
+      // Blitzableiter grounds the chain so no further jumps leave it!
+      if (bestTarget.isAbsorber) {
+        this.spawnImpactParticles(bestTarget.x, bestTarget.y, '#ffe852', 6, 1.15);
+        break;
+      }
     }
 
     if (boltPoints.length >= 2) {
-      this.spawnLightningBolt(boltPoints, '#66ebff');
+      this.spawnLightningBolt(boltPoints, usedSuperconductor ? '#c2f5ff' : '#66ebff');
     }
   }
 
@@ -721,9 +1353,9 @@ export class EntityManager {
    * Element: Gift contagion — poisoned enemy spreads poison to nearby uninfected enemies
    * (max 1 infection per enemy per wave).
    */
-  spreadPoisonFrom(e) {
+  spreadPoisonFrom(e, radiusMult = 1) {
     const poisonDef = WALL_TYPES.poison;
-    this.forEachNearbyEnemy(e.x, e.y, poisonDef.spreadRadius, (other) => {
+    this.forEachNearbyEnemy(e.x, e.y, poisonDef.spreadRadius * radiusMult, (other) => {
       if (other === e || other.elementImmune || other.hasBeenPoisoned) return;
       other.hasBeenPoisoned = true;
       other.poisonTimer = poisonDef.poisonDuration;
@@ -741,21 +1373,94 @@ export class EntityManager {
   onEnemyKilled(e, grid, mods, pendingSpawns, chainDepth = 0) {
     if (!e || e.deathProcessed) return;
     e.deathProcessed = true;
+    this.pendingKillEvents.push({ type: e.type, bossId: e.bossId || null });
 
     const isBurning = e.burnTimer > 0 || e.burnPermanent;
+    const puddleDurMult = mods.hasZeitlupe ? 1.25 : 1.0;
+    const puddleRad = WALL_TYPES.acid.puddleRadiusCells * (mods.hasSetAlchemy ? 1.3 : 1.0);
 
     // 1. Feuer + Säure (Säure-Verpuffung) when dying while both burning & corroded
     if (isBurning && e.corroded && chainDepth < 2) {
       this.triggerAcidBlast(e.x, e.y, grid, mods, pendingSpawns, chainDepth + 1);
     } else if (e.corroded) {
-      // Säure: corroded enemy leaves behind a ~3s Acid Puddle on death
-      grid.spawnAcidPuddle(e.x, e.y, WALL_TYPES.acid.puddleRadiusCells);
+      // Säure: corroded enemy leaves behind a ~3s Acid Puddle on death (+25% Zeitlupe, +30% radius Alchemie-Set!)
+      grid.spawnAcidPuddle(e.x, e.y, puddleRad, puddleDurMult);
       this.spawnImpactParticles(e.x, e.y, '#62eb46', 5, 0.9);
     }
 
     // 2. Duo Napalm: dying burning enemies explode
     if (mods.hasNapalm && isBurning && !(isBurning && e.corroded) && chainDepth < 2) {
       this.triggerNapalmExplosion(e.x, e.y, grid, mods, pendingSpawns, chainDepth + 1);
+    }
+
+    // 2b. Shop Card Ätzende Asche: enemies killed while burning drop a 3s Acid Puddle
+    if (mods.hasAetzendeAsche && isBurning && !e.corroded) {
+      grid.spawnAcidPuddle(e.x, e.y, puddleRad, puddleDurMult);
+      this.spawnImpactParticles(e.x, e.y, '#66eb4e', 5, 0.9);
+    }
+
+    // 2c. Shop Card Seuchen-Sprung: dying poisoned enemy leaps poison to up to 2 nearby enemies!
+    if (mods.hasSeuchenSprung && e.poisonTimer > 0) {
+      const poisonDef = WALL_TYPES.poison;
+      let jumped = 0;
+      this.forEachNearbyEnemy(e.x, e.y, 48, (other) => {
+        if (jumped >= 2 || other === e || other.elementImmune || other.poisonTimer > 0.4) return;
+        other.hasBeenPoisoned = true;
+        other.poisonTimer = poisonDef.poisonDuration;
+        other.poisonStacks = Math.max(1, other.poisonStacks || 1);
+        other.poisonSpreadCooldown = poisonDef.spreadInterval;
+        this.spawnImpactParticles(other.x, other.y, '#df9eff', 4, 0.85);
+        jumped++;
+      });
+    }
+
+    // 2c-2. Upgrade Eissplitter: dying chilled enemy bursts 3 ice shards chilling nearby enemies!
+    if (mods.hasEissplitter && e.chillTimer > 0 && chainDepth < 2) {
+      this.triggerIceShards(e, grid, mods, pendingSpawns, chainDepth);
+    }
+
+    // 2c-3. Synergy Hochspannungs-Kette: lightning kill arcs a secondary bolt to up to 2 nearby enemies!
+    if (mods.hasHochspannungsKette && e.lastDamageWasLightning && chainDepth < 2) {
+      const secDmg = WALL_TYPES.lightning.shockDamage * 0.72 * mods.elementDamageMult;
+      const nearby = [];
+      this.forEachNearbyEnemy(e.x, e.y, 58, (other, idx, dSq) => {
+        if (other === e || other.elementImmune) return;
+        nearby.push({ other, dSq });
+      });
+      nearby.sort((a, b) => a.dSq - b.dSq);
+      const count = Math.min(2, nearby.length);
+      for (let k = 0; k < count; k++) {
+        const t = nearby[k].other;
+        this.spawnLightningBolt([{ x: e.x, y: e.y }, { x: t.x, y: t.y }], '#ffe74c');
+        this.applyDamageToEnemy(
+          t,
+          secDmg,
+          true,
+          grid,
+          mods,
+          pendingSpawns,
+          chainDepth + 1,
+          'lightning'
+        );
+      }
+    }
+
+    // 2d. Boss Card Schwarm-Echo: every 5th defeated enemy triggers a violet shockwave AoE!
+    this.waveKillCounter++;
+    if (mods.hasSchwarmEcho && this.waveKillCounter % 5 === 0 && chainDepth < 2) {
+      this.spawnImpactParticles(e.x, e.y, '#d975f0', 8, 1.3);
+      this.forEachNearbyEnemy(e.x, e.y, 38, (other) => {
+        if (other === e || other.dead) return;
+        this.applyDamageToEnemy(
+          other,
+          2.2 * mods.wallDamageMult,
+          false,
+          grid,
+          mods,
+          pendingSpawns,
+          chainDepth + 1
+        );
+      });
     }
 
     // 3. Splitter splits into 3 small Swarm pixels on ANY damage death
@@ -819,10 +1524,12 @@ export class EntityManager {
   }
 
   /**
-   * Springer mechanic: leaps directly over the first wall line encountered (including Steel!).
+   * Springer / Phasen-Springer leap helper: leaps cleanly over a thin wall (up to maxDist px).
+   * Double walls block the leap naturally!
    */
-  trySpringerJump(e, dirX, dirY, grid, heartRadius) {
-    if (!e.canJumpWall || e.hasJumped || e.jumpTimer > 0) return false;
+  trySpringerJump(e, dirX, dirY, grid, heartRadius, maxDistOverride = null) {
+    if (e.jumpTimer > 0) return false;
+    if (!maxDistOverride && (!e.canJumpWall || e.hasJumped)) return false;
 
     const len = Math.hypot(dirX, dirY);
     const dx = len > 0.01 ? dirX / len : 0;
@@ -830,7 +1537,7 @@ export class EntityManager {
 
     const cols = grid.cols;
     const wallHp = grid.wallHp;
-    const maxDist = ENEMY_BALANCE.springerMaxJumpPx;
+    const maxDist = maxDistOverride || ENEMY_BALANCE.springerMaxJumpPx;
 
     let seenWall = false;
     let landX = null;
@@ -877,7 +1584,43 @@ export class EntityManager {
     e.jumpEndY = landY;
     e.jumpHeight = 0;
 
-    this.spawnImpactParticles(e.x, e.y, '#7efce2', 5, 1.0);
+    this.spawnImpactParticles(e.x, e.y, e.isPhaser ? '#d896ff' : '#7efce2', 5, 1.0);
+    return true;
+  }
+
+  /**
+   * Phasen-Springer: stops before a thin wall and visibly charges for 0.8s before leaping.
+   * Frost interrupts the charge-up! Double walls cannot be jumped.
+   */
+  tryStartPhaserCharge(e, dirX, dirY, grid) {
+    if (!e.isPhaser || e.hasPhasedJump || e.phaserCharging || e.chillTimer > 0) return false;
+    const len = Math.hypot(dirX, dirY);
+    const dx = len > 0.01 ? dirX / len : 0;
+    const dy = len > 0.01 ? dirY / len : 1;
+
+    // Verify there's an open landing spot behind this thin wall before committing to charge
+    const cols = grid.cols;
+    const wallHp = grid.wallHp;
+    let seenWall = false;
+    let canLand = false;
+    for (let dist = 2; dist <= e.phaserMaxJumpPx; dist += 2) {
+      const tx = e.x + dx * dist;
+      const ty = e.y + dy * dist;
+      if (tx < 6 || tx > WORLD.width - 6 || ty < 6 || ty > WORLD.height - 6) break;
+      const isWall = wallHp[grid.worldToCellY(ty) * cols + grid.worldToCellX(tx)] > 0;
+      if (isWall) seenWall = true;
+      else if (seenWall) {
+        canLand = true;
+        break;
+      }
+    }
+    if (!canLand) return false;
+
+    e.phaserCharging = true;
+    e.phaserChargeTimer = e.phaserChargeDuration;
+    e.phaserDirX = dx;
+    e.phaserDirY = dy;
+    this.spawnImpactParticles(e.x, e.y, '#c46bff', 4, 0.8);
     return true;
   }
 
@@ -901,7 +1644,8 @@ export class EntityManager {
         grid,
         mods,
         pendingSpawns,
-        0
+        0,
+        'wall'
       );
       if (killed) {
         this.spawnImpactParticles(target.x, target.y, '#c8d0c4', 4);
@@ -910,36 +1654,72 @@ export class EntityManager {
   }
 
   /**
-   * Applies elemental wall contact debuffs (Acid Rüstungsbruch & Poison infection).
-   * Magier takes 50 % less elemental shred.
+   * Pocket-escape fallback when an enemy is blocked against an indestructible Steel wall
+   * or concave Steel+Wall corner: steers cleanly toward the open neighbor with lowest
+   * Dijkstra distance, or attacks an adjacent destructible wall if fully enclosed.
    */
-  applyWallElementEffect(e, wallTypeKey, mods) {
-    if (e.elementImmune) return 0;
+  tryEscapeWallPocket(e, enemyIndex, cx, cy, step, grid, mods, pendingSpawns) {
+    const cols = grid.cols;
+    const rows = grid.rows;
+    const wallHp = grid.wallHp;
+    const wallType = grid.wallType;
+    const dist = grid.dist;
+    const steelId = WALL_TYPES.steel.id;
 
-    if (wallTypeKey === 'acid') {
-      const acidDef = WALL_TYPES.acid;
-      e.corroded = true;
-      e.acidFlash = 0.7;
-      const resistMult = e.elementResistMult || 1;
-      // Permanent armor/HP shred (devastating vs Brecher & Bosses!)
-      return (
-        Math.max(acidDef.armorShredMin, e.maxHp * acidDef.armorShredFraction) *
-        mods.elementDamageMult *
-        resistMult
-      );
-    }
+    let bestOpenCx = -1;
+    let bestOpenCy = -1;
+    let bestDist = Infinity;
 
-    if (wallTypeKey === 'poison') {
-      const poisonDef = WALL_TYPES.poison;
-      if (!e.hasBeenPoisoned) {
-        e.hasBeenPoisoned = true;
-        e.poisonTimer = poisonDef.poisonDuration;
-        e.poisonSpreadCooldown = poisonDef.spreadInterval * 0.6;
-        this.spawnImpactParticles(e.x, e.y, '#c46bff', 4, 0.85);
+    let destWallCx = -1;
+    let destWallCy = -1;
+
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= rows) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nx = cx + dx;
+        if (nx < 0 || nx >= cols) continue;
+        const nIdx = ny * cols + nx;
+
+        if (wallHp[nIdx] <= 0) {
+          // Prevent diagonal squeeze through two blocking orthogonal wall cells
+          if (dx !== 0 && dy !== 0) {
+            if (wallHp[cy * cols + nx] > 0 && wallHp[ny * cols + cx] > 0) continue;
+          }
+          const d = dist[nIdx];
+          if (d < bestDist) {
+            bestDist = d;
+            bestOpenCx = nx;
+            bestOpenCy = ny;
+          }
+        } else if (destWallCx === -1 && wallType[nIdx] !== steelId) {
+          destWallCx = nx;
+          destWallCy = ny;
+        }
       }
     }
 
-    return 0;
+    if (bestOpenCx !== -1) {
+      const targetX = (bestOpenCx + 0.5) * grid.cellSize;
+      const targetY = (bestOpenCy + 0.5) * grid.cellSize;
+      const dx = targetX - e.x;
+      const dy = targetY - e.y;
+      const len = Math.hypot(dx, dy) || 1;
+      e.x = Math.max(4, Math.min(WORLD.width - 4, e.x + (dx / len) * step));
+      e.y = Math.max(4, Math.min(WORLD.height - 4, e.y + (dy / len) * step));
+      e.forceFlowTimer = Math.max(e.forceFlowTimer, 1.4);
+      return true;
+    }
+
+    if (destWallCx !== -1) {
+      const wx = (destWallCx + 0.5) * grid.cellSize;
+      const wy = (destWallCy + 0.5) * grid.cellSize;
+      this.resolveWallContact(e, enemyIndex, destWallCx, destWallCy, wx, wy, grid, mods, pendingSpawns);
+      return true;
+    }
+
+    return false;
   }
 
   /**
@@ -948,8 +1728,8 @@ export class EntityManager {
   resolveWallContact(e, enemyIndex, wcx, wcy, impactX, impactY, grid, mods, pendingSpawns) {
     const touchedType = grid.getWallType(wcx, wcy);
 
-    // 0. Indestructible Steel wall: deals 0 contact damage & never breaks!
-    // (Sprenger still detonates if it impacts Steel, damaging only non-steel neighbors.)
+    // 0. Indestructible Steel wall: deals 0 contact damage & never breaks
+    // (unless Shop Card Stahl-Reflex is active, which reflects thorn damage back!)
     if (touchedType === 'steel') {
       if (e.explosionRadius > 0) {
         grid.explodeWallRadius(wcx, wcy, e.explosionRadius, e.wallDamage);
@@ -957,6 +1737,11 @@ export class EntityManager {
         this.spawnImpactParticles(impactX, impactY, '#ff6a00', 8, 1.45);
         this.spawnImpactParticles(impactX, impactY, '#d5e0eb', 5, 1.1);
         e.dead = true;
+      } else if (mods.hasStahlReflex && e.chewTimer <= 0) {
+        e.chewTimer = Math.max(0.28, e.chewCooldown);
+        this.queueSfx('wallHit');
+        this.spawnImpactParticles(impactX, impactY, '#e2ebf2', 4, 1.1);
+        this.applyDamageToEnemy(e, 2.2 * mods.wallDamageMult, false, grid, mods, pendingSpawns, 0, 'steel');
       }
       return;
     }
@@ -972,20 +1757,34 @@ export class EntityManager {
       return;
     }
 
-    // 2. Multi-HP enemies (Brecher, Splitter, Springer, Schild-Träger, Boss)
+    // 2. Multi-HP enemies (Brecher, Splitter, Springer, Schild-Träger, Charger, Healer, Absorber, Phaser, Boss)
     if (e.maxHp > 1) {
       if (e.chewTimer > 0) return;
 
-      const primary = grid.damageWallCell(wcx, wcy, e.wallDamage);
+      // Sturm-Läufer (charger): unleashes built-up ram momentum on first wall hit!
+      let hitWallDmg = this.getEnemyWallDamage(e, e.wallDamage);
+      if (e.isCharger && e.chargeRatio > 0.08) {
+        hitWallDmg = hitWallDmg * (1 + e.chargeRatio * e.chargeWallBonus);
+        this.spawnImpactParticles(impactX, impactY, '#ff6a14', 7, 1.35);
+        this.addShake(1.6 * e.chargeRatio);
+        e.chargeRatio = 0;
+      }
+
+      const primary = grid.damageWallCell(wcx, wcy, hitWallDmg);
       let totalWallDmg = primary.damageDealt;
 
-      if (primary.destroyed && primary.type === 'standard' && mods.thornLevel > 0) {
-        this.triggerThornBurst(impactX, impactY, mods, -1, grid, pendingSpawns);
+      if (primary.destroyed && primary.type === 'standard') {
+        if (mods.thornLevel > 0) {
+          this.triggerThornBurst(impactX, impactY, mods, -1, grid, pendingSpawns);
+        }
+        if (mods.hasImplosionsWall) {
+          this.triggerWallImplosion(impactX, impactY, grid, mods, pendingSpawns);
+        }
       }
 
       if (e.breachSplash > 0) {
         const splashRadius = e.breachSplash;
-        const splashDmg = e.isBoss ? e.wallDamage : Math.max(2, Math.ceil(e.wallDamage * 0.6));
+        const splashDmg = e.isBoss ? hitWallDmg : Math.max(2, Math.ceil(hitWallDmg * 0.6));
         for (let dy = -splashRadius; dy <= splashRadius; dy++) {
           for (let dx = -splashRadius; dx <= splashRadius; dx++) {
             if (dx === 0 && dy === 0) continue;
@@ -998,18 +1797,24 @@ export class EntityManager {
       }
 
       if (totalWallDmg > 0) {
-        const extraElementShred = this.applyWallElementEffect(e, primary.type, mods);
+        this.queueSfx('wallHit');
         const baseHpCost = e.isBoss
           ? Math.max(1, totalWallDmg * 0.6)
           : Math.max(1, primary.damageDealt + (totalWallDmg - primary.damageDealt) * 0.25);
         // Der Magier takes 2x damage from hard mechanical Standard walls!
         const mechMult = primary.type === 'standard' ? e.mechanicalWeakMult || 1 : 1;
-        const hpCost = baseHpCost * mods.wallDamageMult * mechMult + extraElementShred;
+        const brittleMult = e.chillTimer > 0 ? WALL_TYPES.ice.brittleDamageMult : 1;
+        const hpCost = baseHpCost * mods.wallDamageMult * mechMult * brittleMult;
 
-        const armorMult = e.corroded ? WALL_TYPES.acid.corrodedDamageMult : 1;
+        const armorMult = this.getAcidDamageAmp(e);
         e.hp -= hpCost * armorMult;
         e.chewTimer = e.chewCooldown;
         e.hitFlash = 1;
+
+        // Physical wall damage breaks Schild-Träger's shield once below 50 % HP!
+        if (e.elementImmune && !e.shieldBroken && e.hp > 0 && e.hp <= e.maxHp * 0.5) {
+          this.breakShield(e);
+        }
 
         this.checkBossDamageTriggers(e, grid, pendingSpawns);
 
@@ -1032,37 +1837,31 @@ export class EntityManager {
         this.spawnImpactParticles(impactX, impactY, '#6d747a', 3, 0.9);
 
         if (e.hp <= 0) {
-          e.dead = true;
           if (e.isBoss) {
-            this.spawnExplosionEffect(e.x, e.y, 24, 'fire');
-            this.spawnImpactParticles(e.x, e.y, '#ff385c', 16, 1.5);
-            this.spawnImpactParticles(e.x, e.y, '#3b0d38', 10, 1.2);
+            this.startBossDeath(e);
           } else {
+            e.dead = true;
             this.spawnImpactParticles(e.x, e.y, impactColor, 8, 1.15);
+            this.onEnemyKilled(e, grid, mods, pendingSpawns, 0);
           }
-          this.onEnemyKilled(e, grid, mods, pendingSpawns, 0);
         }
       }
       return;
     }
 
     // 3. Standard 1-HP enemy (Swarm, materialized Ghost)
-    const res = grid.damageWallCell(wcx, wcy, e.wallDamage);
+    const res = grid.damageWallCell(wcx, wcy, this.getEnemyWallDamage(e, e.wallDamage));
     if (res.hit && !res.indestructible) {
-      this.applyWallElementEffect(e, res.type, mods);
+      this.queueSfx('wallHit');
     }
-    this.spawnImpactParticles(
-      impactX,
-      impactY,
-      res.type === 'acid'
-        ? '#5be33d'
-        : res.type === 'poison'
-          ? '#b454eb'
-          : '#5f666c',
-      4
-    );
-    if (res.destroyed && res.type === 'standard' && mods.thornLevel > 0) {
-      this.triggerThornBurst(impactX, impactY, mods, enemyIndex, grid, pendingSpawns);
+    this.spawnImpactParticles(impactX, impactY, '#5f666c', 4);
+    if (res.destroyed && res.type === 'standard') {
+      if (mods.thornLevel > 0) {
+        this.triggerThornBurst(impactX, impactY, mods, enemyIndex, grid, pendingSpawns);
+      }
+      if (mods.hasImplosionsWall) {
+        this.triggerWallImplosion(impactX, impactY, grid, mods, pendingSpawns);
+      }
     }
     e.dead = true;
     this.onEnemyKilled(e, grid, mods, pendingSpawns, 0);
@@ -1086,7 +1885,36 @@ export class EntityManager {
       hasNapalm: Boolean(combatMods.hasNapalm),
       hasAcidBlast: Boolean(combatMods.hasAcidBlast),
       hasHighVoltage: Boolean(combatMods.hasHighVoltage),
+      hasZuendfunke: Boolean(combatMods.hasZuendfunke),
+      hasStahlReflex: Boolean(combatMods.hasStahlReflex),
+      hasSeuchenSprung: Boolean(combatMods.hasSeuchenSprung),
+      hasAetzendeAsche: Boolean(combatMods.hasAetzendeAsche),
+      hasSchwarmEcho: Boolean(combatMods.hasSchwarmEcho),
+      hasThermoschock: Boolean(combatMods.hasThermoschock),
+      hasEissplitter: Boolean(combatMods.hasEissplitter),
+      hasDoppelDestillat: Boolean(combatMods.hasDoppelDestillat),
+      hasOelSumpf: Boolean(combatMods.hasOelSumpf),
+      hasKatalysator: Boolean(combatMods.hasKatalysator),
+      hasHochspannungsKette: Boolean(combatMods.hasHochspannungsKette),
+      hasUeberladung: Boolean(combatMods.hasUeberladung),
+      hasEreignishorizont: Boolean(combatMods.hasEreignishorizont),
+      hasHochspannungsPol: Boolean(combatMods.hasHochspannungsPol),
+      hasZeitlupe: Boolean(combatMods.hasZeitlupe),
+      hasSupraleiter: Boolean(combatMods.hasSupraleiter),
+      hasTeerSeuche: Boolean(combatMods.hasTeerSeuche),
+      hasGluehBarriere: Boolean(combatMods.hasGluehBarriere),
+      hasImplosionsWall: Boolean(combatMods.hasImplosionsWall),
+      hasSetInferno: Boolean(combatMods.hasSetInferno),
+      hasSetAlchemy: Boolean(combatMods.hasSetAlchemy),
+      hasSetStorm: Boolean(combatMods.hasSetStorm),
     };
+
+    if (this.hochspannungsPolCooldown > 0) {
+      this.hochspannungsPolCooldown = Math.max(0, this.hochspannungsPolCooldown - dt);
+    }
+    if (this.implosionCooldown > 0) {
+      this.implosionCooldown = Math.max(0, this.implosionCooldown - dt);
+    }
 
     // 1. Staggered spawning with clean performance cap on simultaneously active enemies
     if (this.spawnQueue.length > 0) {
@@ -1133,6 +1961,7 @@ export class EntityManager {
     const wiggleStrength = SWARM.wiggleStrength;
 
     let heartDamageTaken = 0;
+    let heartShieldStrip = 0;
     const pendingSpawns = [];
     const cols = grid.cols;
     const wallHp = grid.wallHp;
@@ -1147,6 +1976,8 @@ export class EntityManager {
     const poisonDef = WALL_TYPES.poison;
     const steelDef = WALL_TYPES.steel;
     const boltDef = WALL_TYPES.lightning;
+    const iceDef = WALL_TYPES.ice;
+    const gravityDef = WALL_TYPES.gravity;
     const materializeY = WORLD.height * ENEMY_BALANCE.ghostMaterializeYRatio;
 
     // 5. Steer, apply floor hazards, synergies & status DoTs, resolve wall/heart collisions
@@ -1154,7 +1985,30 @@ export class EntityManager {
       const e = enemies[i];
       if (e.dead) continue;
 
-      if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt * 5);
+      // Epic 0.92s staggered multi-explosion Boss Death sequence!
+      if (e.dying) {
+        e.deathTimer -= dt;
+        e.deathBurstTimer -= dt;
+        if (e.deathBurstTimer <= 0) {
+          e.deathBurstTimer = 0.175;
+          const ox = (Math.random() - 0.5) * 26;
+          const oy = (Math.random() - 0.5) * 26;
+          this.spawnExplosionEffect(e.x + ox, e.y + oy, 18 + Math.random() * 12, 'fire');
+          this.spawnImpactParticles(e.x + ox, e.y + oy, '#ffe852', 7, 1.35);
+          this.spawnImpactParticles(e.x + ox, e.y + oy, '#e4f2d0', 5, 1.2);
+        }
+        if (e.deathTimer <= 0) {
+          this.spawnExplosionEffect(e.x, e.y, 34, 'fire');
+          this.spawnImpactParticles(e.x, e.y, '#ff385c', 18, 1.6);
+          this.spawnImpactParticles(e.x, e.y, '#ffffff', 12, 1.45);
+          e.dying = false;
+          e.dead = true;
+          this.onEnemyKilled(e, grid, mods, pendingSpawns, 0);
+        }
+        continue;
+      }
+
+      if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt * 11);
       if (e.materializeFlash > 0) e.materializeFlash = Math.max(0, e.materializeFlash - dt * 3.2);
       if (e.acidFlash > 0) e.acidFlash = Math.max(0, e.acidFlash - dt * 3);
       if (e.chewTimer > 0) e.chewTimer = Math.max(0, e.chewTimer - dt);
@@ -1162,11 +2016,39 @@ export class EntityManager {
       if (e.fireWearCooldown > 0) e.fireWearCooldown = Math.max(0, e.fireWearCooldown - dt);
       if (e.acidWearCooldown > 0) e.acidWearCooldown = Math.max(0, e.acidWearCooldown - dt);
       if (e.poisonWearCooldown > 0) e.poisonWearCooldown = Math.max(0, e.poisonWearCooldown - dt);
+      if (e.iceWearCooldown > 0) e.iceWearCooldown = Math.max(0, e.iceWearCooldown - dt);
+      if (e.gravityWearCooldown > 0) e.gravityWearCooldown = Math.max(0, e.gravityWearCooldown - dt);
       if (e.shockCooldown > 0) e.shockCooldown = Math.max(0, e.shockCooldown - dt);
+      if (e.shieldHitCooldown > 0) e.shieldHitCooldown = Math.max(0, e.shieldHitCooldown - dt);
+      if (e.tarSporeCooldown > 0) e.tarSporeCooldown = Math.max(0, e.tarSporeCooldown - dt);
       if (e.fireburstCooldown > 0) e.fireburstCooldown = Math.max(0, e.fireburstCooldown - dt);
+      if (e.chillTimer > 0) e.chillTimer = Math.max(0, e.chillTimer - dt);
+      if (e.speedBoostTimer > 0) e.speedBoostTimer = Math.max(0, e.speedBoostTimer - dt);
+      if (e.zeitlupeSlowTimer > 0) e.zeitlupeSlowTimer = Math.max(0, e.zeitlupeSlowTimer - dt);
+      if (e.rewindGlitchTimer > 0) e.rewindGlitchTimer = Math.max(0, e.rewindGlitchTimer - dt);
+      if (e.gravityImmuneTimer > 0) e.gravityImmuneTimer = Math.max(0, e.gravityImmuneTimer - dt);
+      if (e.gravityReleaseBoostTimer > 0) {
+        e.gravityReleaseBoostTimer = Math.max(0, e.gravityReleaseBoostTimer - dt);
+      }
       if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
       if (e.stunImmuneTimer > 0) e.stunImmuneTimer = Math.max(0, e.stunImmuneTimer - dt);
+      if (e.forceFlowTimer > 0) e.forceFlowTimer = Math.max(0, e.forceFlowTimer - dt);
       if (e.sparkCooldown > 0) e.sparkCooldown -= dt;
+      e.inGravityField = false;
+
+      // Frost breaks Chrono speed boost!
+      if (e.chillTimer > 0 && e.speedBoostTimer > 0) {
+        e.speedBoostTimer = 0;
+      }
+
+      // --- Healer periodic heal pulse (every ~3s; Poison applies −60 % Anti-Heal!) ---
+      if (e.isHealer && !e.isPhased && e.jumpTimer <= 0) {
+        e.healTimer -= dt;
+        if (e.healTimer <= 0) {
+          e.healTimer = e.healInterval;
+          this.triggerHealerPulse(e);
+        }
+      }
 
       // --- Springer Airborne Arc: leaps over first encountered wall line ---
       if (e.jumpTimer > 0) {
@@ -1183,34 +2065,228 @@ export class EntityManager {
         continue;
       }
 
-      // --- Boss-specific periodic timers (Phasen-Wanderer, Schwarm-Mutter, Trickster, Koloss Gnaw) ---
+      // --- Boss-specific periodic timers, Telegraphs, Phase-2 Smoke & New Bosses (Eraser, Chrono) ---
       if (e.isBoss) {
         e.bossPhase += dt;
 
-        // Koloss gnawing at the Heart: bites every ~0.95s & takes Heart recoil damage until dead!
+        // Phase 2 (<50% HP): rising pixel sparks / damage smoke!
+        if (e.hp < e.maxHp * 0.5) {
+          e.smokeTimer -= dt;
+          if (e.smokeTimer <= 0) {
+            e.smokeTimer = 0.24 + Math.random() * 0.14;
+            this.particles.push({
+              x: e.x + (Math.random() - 0.5) * 18,
+              y: e.y - 6 + (Math.random() - 0.5) * 10,
+              vx: (Math.random() - 0.5) * 16,
+              vy: -24 - Math.random() * 18,
+              gravity: -18,
+              life: 0.34,
+              maxLife: 0.34,
+              size: Math.random() < 0.5 ? 2 : 3,
+              color: Math.random() < 0.45 ? '#ff6a14' : '#384830',
+            });
+          }
+        }
+
+        // 1) Gnaw pattern (Koloss & Radierer): bites every ~0.95s & takes Heart recoil!
         if (e.gnawingHeart) {
           e.gnawTimer -= dt;
           if (e.gnawTimer <= 0) {
             e.gnawTimer = 0.95;
             heartDamageTaken += e.heartDamage;
+            if (e.bossId === 'eraser') {
+              heartShieldStrip += 2;
+              this.spawnImpactParticles(HEART.x, HEART.y, '#f5a6ba', 7, 1.2);
+            }
             const recoil = Math.max(10, e.maxHp * 0.16);
             e.hp -= recoil;
             e.hitFlash = 1;
             this.spawnImpactParticles(e.x, e.y, '#df2929', 9, 1.3);
             this.checkBossDamageTriggers(e, grid, pendingSpawns);
             if (e.hp <= 0) {
-              e.dead = true;
-              this.spawnExplosionEffect(e.x, e.y, 26, 'fire');
-              this.spawnImpactParticles(e.x, e.y, '#ff385c', 16, 1.5);
-              this.onEnemyKilled(e, grid, mods, pendingSpawns, 0);
+              this.startBossDeath(e);
             }
           }
           continue;
         }
 
-        // Phasen-Wanderer: toggles Ghost <-> Solid every 2.5 seconds!
+        // 2) Flurry pattern (Assassine & Trickster): 3 rapid strikes with snappy bounce-back!
+        if (e.flurryRemaining > 0) {
+          e.flurryTimer -= dt;
+          if (e.flurryTimer <= 0) {
+            e.flurryRemaining -= 1;
+            e.flurryTimer = e.flurryInterval || 0.45;
+            heartDamageTaken += e.heartDamage;
+            const recoil = Math.max(6, e.maxHp * 0.14);
+            e.hp -= recoil;
+            e.hitFlash = 1;
+            // Snappy knockback bounce & visual slash toward Heart
+            const dx = e.x - HEART.x;
+            const dy = e.y - HEART.y;
+            const d = Math.hypot(dx, dy) || 1;
+            const bounce = e.flurryRemaining > 0 ? 18 : 6;
+            e.x = Math.max(14, Math.min(WORLD.width - 14, HEART.x + (dx / d) * (heartRadius + bounce)));
+            e.y = Math.max(14, Math.min(WORLD.height - 14, HEART.y + (dy / d) * (heartRadius + bounce)));
+            this.spawnLightningBolt([{ x: e.x, y: e.y }, { x: HEART.x, y: HEART.y }], '#ff6b6b');
+            this.spawnImpactParticles(HEART.x, HEART.y, '#df2929', 8, 1.35);
+            this.checkBossDamageTriggers(e, grid, pendingSpawns);
+            if (e.hp <= 0) {
+              this.startBossDeath(e);
+            } else if (e.flurryRemaining <= 0) {
+              this.spawnExplosionEffect(e.x, e.y, 18, 'fire');
+              e.dead = true;
+            }
+          }
+          continue;
+        }
+
+        // 3) Drain pattern (Magier, Chrono & Phasen-Wanderer): channels energy siphon beams from just outside Heart!
+        if (e.drainingHeart) {
+          e.isPhased = false;
+          // Active DoTs (Burn / Poison) still tick while boss channels siphon!
+          if (e.burnTimer > 0 || e.burnPermanent) {
+            if (!e.burnPermanent) e.burnTimer = Math.max(0, e.burnTimer - dt);
+            const dps = fireDef.burnDps * mods.elementDamageMult * (e.isOiled ? fireDef.oiledBurnMult : 1);
+            this.applyDamageToEnemy(e, dps * dt, true, grid, mods, pendingSpawns, 0, 'fire');
+            if (e.dead || e.dying) continue;
+          }
+          if (e.poisonTimer > 0) {
+            e.poisonTimer = Math.max(0, e.poisonTimer - dt);
+            const pStacks = Math.max(1, e.poisonStacks || 1);
+            const pMult = 1 + (pStacks - 1) * 0.55;
+            this.applyDamageToEnemy(
+              e,
+              poisonDef.poisonDps * pMult * mods.elementDamageMult * dt,
+              true,
+              grid,
+              mods,
+              pendingSpawns,
+              0,
+              'poison'
+            );
+            if (e.dead || e.dying) continue;
+          }
+
+          e.drainTimer -= dt;
+          if (e.drainTimer <= 0) {
+            e.drainTimer = e.drainInterval || 0.9;
+            heartDamageTaken += e.heartDamage;
+            const recoil = Math.max(8, e.maxHp * 0.14);
+            e.hp -= recoil;
+            e.hitFlash = 1;
+            const beamColor =
+              e.bossId === 'chrono' ? '#f2d06b' : e.bossId === 'phasen_wanderer' ? '#38bdf8' : '#818cf8';
+            this.spawnLightningBolt([{ x: HEART.x, y: HEART.y }, { x: e.x, y: e.y }], beamColor);
+            this.spawnImpactParticles(HEART.x, HEART.y, beamColor, 7, 1.15);
+            this.checkBossDamageTriggers(e, grid, pendingSpawns);
+            if (e.hp <= 0) {
+              this.startBossDeath(e);
+            }
+          }
+          continue;
+        }
+
+        // Handle active Boss Telegraph countdown -> execute special ability when timer reaches 0!
+        if (e.telegraphTimer > 0) {
+          e.telegraphTimer -= dt;
+          if (e.telegraphTimer <= 0) {
+            const action = e.telegraphAction;
+            e.telegraphAction = null;
+
+            if (action === 'erase') {
+              // Der Radierer: fires forward erase-cone pulse sparing Steel walls!
+              const toHX = HEART.x - e.x;
+              const toHY = HEART.y - e.y;
+              const eraseRes = grid.eraseCone(
+                e.x,
+                e.y,
+                toHX,
+                toHY,
+                e.eraseRangePx,
+                e.eraseHalfAngleRad
+              );
+              const dLen = Math.hypot(toHX, toHY) || 1;
+              const coneCx = e.x + (toHX / dLen) * 26;
+              const coneCy = e.y + (toHY / dLen) * 26;
+              this.eraseCones.push({
+                originX: e.x,
+                originY: e.y,
+                angle: Math.atan2(toHY, toHX),
+                halfAngle: e.eraseHalfAngleRad || 0.68,
+                maxRange: e.eraseRangePx || 54,
+                life: 0.36,
+                maxLife: 0.36,
+              });
+              for (let p = 0; p < eraseRes.erasedPoints.length; p++) {
+                const pt = eraseRes.erasedPoints[p];
+                this.spawnImpactParticles(pt.x, pt.y, '#ffffff', 2, 0.9);
+              }
+              // Always spray crisp white eraser crumbs forward so the pulse reads unmistakably!
+              this.spawnImpactParticles(coneCx, coneCy, '#ffffff', 9, 1.25);
+              this.spawnImpactParticles(coneCx, coneCy, '#f5a6ba', 5, 1.0);
+              this.addShake(2.2);
+              this.queueSfx('undo');
+            } else if (action === 'chrono') {
+              // Chrono-Uhrwerk: emits golden Time-Pulse ring + spawns 2–3 boosted Swarm companions!
+              this.healRings.push({
+                x: e.x,
+                y: e.y,
+                maxRadius: 72,
+                life: 0.48,
+                maxLife: 0.48,
+                color: '#f2d06b',
+              });
+              if (e.chillTimer <= 0) {
+                e.speedBoostTimer = e.chronoBoostDuration;
+                e.speedBoostMult = e.chronoBoostMult;
+              }
+              // Boost any existing nearby companions
+              this.forEachNearbyEnemy(e.x, e.y, 92, (ally) => {
+                if (ally === e || ally.chillTimer > 0) return;
+                ally.speedBoostTimer = Math.max(ally.speedBoostTimer, e.chronoBoostDuration);
+                ally.speedBoostMult = Math.max(ally.speedBoostMult, 1.45);
+              });
+              // Spawn 2–3 boosted Swarm companions
+              const compCount = e.chronoCompanionCount || 3;
+              this.spawnBossMinion(e, 'swarm', compCount, grid, pendingSpawns, {
+                speedBoostTimer: e.chronoBoostDuration,
+                speedBoostMult: 1.45,
+              });
+              this.spawnImpactParticles(e.x, e.y, '#f2d06b', 10, 1.3);
+              this.spawnImpactParticles(e.x, e.y, '#38bdf8', 6, 1.1);
+              this.addShake(1.8);
+              this.queueSfx('timeWarp');
+            }
+          }
+        }
+
+        // Der Radierer (eraser): periodic erase-cone timer -> triggers 0.72s telegraph!
+        if (e.eraseInterval > 0 && e.telegraphTimer <= 0) {
+          e.eraseTimer -= dt;
+          if (e.eraseTimer <= 0) {
+            e.eraseTimer = e.eraseInterval;
+            e.telegraphTimer = e.eraseTelegraphDuration;
+            e.telegraphAction = 'erase';
+          }
+        }
+
+        // Chrono-Uhrwerk (chrono): periodic Time-Pulse timer -> triggers 0.68s telegraph!
+        if (e.chronoInterval > 0 && e.telegraphTimer <= 0) {
+          e.chronoTimer -= dt;
+          if (e.chronoTimer <= 0) {
+            e.chronoTimer = e.chronoInterval;
+            e.telegraphTimer = e.chronoTelegraphDuration;
+            e.telegraphAction = 'chrono';
+          }
+        }
+
+        // Phasen-Wanderer: telegraphs 0.55s before toggling Ghost <-> Solid every 2.5 seconds!
         if (e.phaseToggleInterval > 0) {
           e.phaseToggleTimer -= dt;
+          if (e.phaseToggleTimer <= 0.55 && e.phaseToggleTimer > 0 && e.telegraphTimer <= 0) {
+            e.telegraphTimer = 0.55;
+            e.telegraphAction = 'phase';
+          }
           if (e.phaseToggleTimer <= 0) {
             e.phaseToggleTimer = e.phaseToggleInterval;
             e.isPhased = !e.isPhased;
@@ -1222,15 +2298,19 @@ export class EntityManager {
               const mcy = grid.worldToCellY(e.y);
               if (wallHp[mcy * cols + mcx] > 0) {
                 this.resolveWallContact(e, i, mcx, mcy, e.x, e.y, grid, mods, pendingSpawns);
-                if (e.dead) continue;
+                if (e.dead || e.dying) continue;
               }
             }
           }
         }
 
-        // Schwarm-Mutter: continuously spawns Ghosts & Splitters!
+        // Schwarm-Mutter: telegraphs briefly before spawning Ghosts & Splitters!
         if (e.minionInterval > 0) {
           e.minionTimer -= dt;
+          if (e.minionTimer <= 0.5 && e.minionTimer > 0 && e.telegraphTimer <= 0) {
+            e.telegraphTimer = 0.5;
+            e.telegraphAction = 'minion';
+          }
           if (e.minionTimer <= 0) {
             e.minionTimer = e.minionInterval;
             e.minionToggle = !e.minionToggle;
@@ -1298,17 +2378,24 @@ export class EntityManager {
           }
         }
 
-        // Check Heart collision even if phased (Phasen-Wanderer reaching Heart!)
+        // Check Heart collision even if phased (Phasen-Wanderer enters Siphon Drain!)
         if (e.isBoss) {
-          const hitDist = heartRadius + e.size * 0.45;
+          const hitDist =
+            heartRadius + e.size * 0.45 + (e.heartPattern === 'drain' ? 18 : 0);
           const hdx = e.x - HEART.x;
           const hdy = e.y - HEART.y;
           if (hdx * hdx + hdy * hdy <= hitDist * hitDist) {
-            const ratio = Math.max(0.15, e.hp / Math.max(1, e.maxHp));
-            heartDamageTaken += Math.max(2, Math.ceil(ratio * e.heartDamage));
-            this.spawnImpactParticles(e.x, e.y, '#df2929', 14, 1.4);
-            this.spawnExplosionEffect(e.x, e.y, 22, 'fire');
-            e.dead = true;
+            if (e.heartPattern === 'drain') {
+              e.isPhased = false;
+              e.drainingHeart = true;
+              e.drainTimer = 0.12;
+            } else {
+              const ratio = Math.max(0.15, e.hp / Math.max(1, e.maxHp));
+              heartDamageTaken += Math.max(2, Math.ceil(ratio * e.heartDamage));
+              this.spawnImpactParticles(e.x, e.y, '#df2929', 14, 1.4);
+              this.spawnExplosionEffect(e.x, e.y, 22, 'fire');
+              e.dead = true;
+            }
           }
         }
         continue;
@@ -1331,28 +2418,156 @@ export class EntityManager {
         continue;
       }
 
-      // --- Floor Surfaces, Element Statuses & 4 Synergy Chain Reactions ---
-      // (Schild-Träger is completely immune to all elemental effects!)
+      // --- Floor Surfaces, Element Statuses & Synergy Chain Reactions ---
+      // Katalysator: Acid immediately strips Schild-Träger's element immunity shield!
       let surfaceSpeedMult = 1.0;
+      const surf = surfaceType[idx];
+      if (
+        e.elementImmune &&
+        mods.hasKatalysator &&
+        (surf === SURFACE_IDS.ACID || surf === SURFACE_IDS.ACID_PUDDLE)
+      ) {
+        this.breakShield(e);
+        e.corroded = true;
+        e.acidStacks = 1;
+        e.acidFlash = 1.0;
+        this.spawnImpactParticles(e.x, e.y, '#82ff59', 8, 1.35);
+      } else if (
+        e.elementImmune &&
+        !e.shieldBroken &&
+        ((surf !== SURFACE_IDS.NONE && surf !== SURFACE_IDS.OIL && surf !== SURFACE_IDS.GRAVITY) ||
+          grid.hasAdjacentChargedSteel(cx, cy) ||
+          grid.hasAdjacentHeatedSteel(cx, cy))
+      ) {
+        // Any non-Katalysator elemental hazard chips away 1 of the Schild-Träger's 3 shield charges!
+        this.absorbShieldElementHit(e);
+      }
+
+      // Gravity Black-Hole suction with mandatory max-hold release & immunity cooldown
+      // (strong visible pull into traps, guaranteed release so enemies NEVER get stuck forever!)
+      let gravPullX = 0;
+      let gravPullY = 0;
+      const effGravRadius = gravityDef.pullRadius * (mods.hasSetStorm ? 1.15 : 1);
+      if (!e.elementImmune && e.gravityImmuneTimer <= 0 && grid.gravityCellCount > 0) {
+        const gPull = grid.findGravityPull(e.x, e.y, effGravRadius);
+        if (gPull) {
+          e.gravityPullTimer += dt;
+          if (e.gravityPullTimer >= (gravityDef.maxPullDuration || 1.4)) {
+            // Mandatory release: grant gravity immunity + brief forward impulse toward Heart!
+            e.gravityPullTimer = 0;
+            e.gravityImmuneTimer = gravityDef.releaseImmuneDuration || 1.75;
+            e.gravityReleaseBoostTimer = 0.28;
+            this.spawnImpactParticles(e.x, e.y, '#ff7eb6', 3, 0.75);
+          } else {
+            e.inGravityField = true;
+            surfaceSpeedMult *= gravityDef.slowFactor;
+            if (e.isCharger) {
+              e.chargeRatio = Math.max(0, e.chargeRatio - dt * 1.8);
+            }
+            // Strong suction outside the core; smoothly tapers near center (dist <= 3 px)
+            // so enemies pull tightly onto the line and slide along without freezing!
+            if (gPull.dist > 3) {
+              const falloff = 1 - gPull.dist / effGravRadius;
+              const centerTaper = Math.min(1, (gPull.dist - 3) / 6);
+              const basePull = (gravityDef.pullStrength || 2.25) * (0.75 + falloff * 0.85);
+              const pullWeight = basePull * centerTaper * (e.isBoss ? 0.45 : 1.0);
+              gravPullX = (gPull.dx / gPull.dist) * pullWeight;
+              gravPullY = (gPull.dy / gPull.dist) * pullWeight;
+            }
+            if (e.gravityWearCooldown <= 0) {
+              grid.wearSurfaceCell(gPull.cx, gPull.cy, SURFACE_IDS.GRAVITY, 0.45);
+              e.gravityWearCooldown = 0.38;
+            }
+          }
+        } else if (e.gravityPullTimer > 0) {
+          e.gravityPullTimer = Math.max(0, e.gravityPullTimer - dt * 1.2);
+        }
+      } else if (e.gravityPullTimer > 0) {
+        e.gravityPullTimer = Math.max(0, e.gravityPullTimer - dt * 1.2);
+      }
+
+      // Brief forward exit impulse right after Gravity releases an enemy
+      if (e.gravityReleaseBoostTimer > 0) {
+        surfaceSpeedMult *= 1.24;
+      }
+
       if (!e.elementImmune) {
-        const surf = surfaceType[idx];
         const isBurning = e.burnTimer > 0 || e.burnPermanent;
+        const maxStacks = mods.hasDoppelDestillat ? 3 : 1;
+        const durMult = mods.hasZeitlupe ? 1.25 : 1.0;
+        const fireDurMult = durMult * (mods.hasSetInferno ? 1.2 : 1.0);
+        const iceDurMult = durMult * (mods.hasSetStorm ? 1.2 : 1.0);
+
+        // Boss Card Zeitlupe: first 2s after entering ANY element stroke adds extra slow!
+        if (mods.hasZeitlupe && surf !== SURFACE_IDS.NONE && !e.zeitlupeTriggered) {
+          e.zeitlupeTriggered = true;
+          e.zeitlupeSlowTimer = 2.0;
+        }
 
         if (surf === SURFACE_IDS.OIL) {
-          // Öl: slows strongly, marks enemy permanently as oiled, wears slowly
+          // Öl: slows strongly (even slower with Öl-Sumpf / Teer-Seuche), marks enemy permanently as oiled
           e.isOiled = true;
-          surfaceSpeedMult = oilDef.slowFactor;
+          surfaceSpeedMult *= mods.hasOelSumpf ? oilDef.slowFactor * 0.72 : oilDef.slowFactor;
+          // Synergy Teer-Seuche (Gift + Öl): poisoned foes on Oil crawl twice as slow & shed toxic spores!
+          if (mods.hasTeerSeuche && e.poisonTimer > 0) {
+            surfaceSpeedMult *= 0.55;
+            if (e.tarSporeCooldown <= 0) {
+              e.tarSporeCooldown = 0.38;
+              this.spawnImpactParticles(e.x, e.y, '#b854f0', 4, 0.75);
+              this.forEachNearbyEnemy(e.x, e.y, 32, (other) => {
+                if (other === e || other.elementImmune) return;
+                other.hasBeenPoisoned = true;
+                other.poisonTimer = Math.max(other.poisonTimer, poisonDef.poisonDuration * durMult);
+                other.poisonStacks = Math.min(maxStacks, Math.max(1, other.poisonStacks || 1));
+                other.poisonSpreadCooldown = poisonDef.spreadInterval;
+              });
+            }
+          }
           if (e.oilWearCooldown <= 0) {
             grid.wearSurfaceCell(cx, cy, SURFACE_IDS.OIL, 1);
             e.oilWearCooldown = 0.24;
           }
           // Synergy Öl + Feuer (Inferno): burning enemy on Oil ignites whole Oil trail!
           if (isBurning) {
-            grid.igniteOilAt(cx, cy, mods.hasNapalm ? 2 : 1);
+            if (grid.igniteOilAt(cx, cy, (mods.hasNapalm ? 2 : 1) * fireDurMult)) {
+              this.spawnPopup(e.x, e.y - 10, 'fx.inferno', '#ff941a');
+            }
+          }
+        } else if (surf === SURFACE_IDS.ICE) {
+          // Symmetric Thermoschock: Frost hitting a burning enemy triggers instant steam explosion!
+          if (mods.hasThermoschock && isBurning) {
+            e.burnTimer = 0;
+            e.burnPermanent = false;
+            grid.wearSurfaceCell(cx, cy, SURFACE_IDS.ICE, 1);
+            this.triggerThermoShock(e.x, e.y, grid, mods, pendingSpawns, 0);
+            if (e.dead || e.dying) continue;
+          }
+          // Frost: strong slow (~52 %) + Brittle (+35 % wall/steel/explosion dmg); interrupts Charger, Chrono & Phaser!
+          e.chillTimer = Math.max(e.chillTimer, iceDef.chillDuration * iceDurMult);
+          if (e.speedBoostTimer > 0) e.speedBoostTimer = 0;
+          if (e.isCharger) e.chargeRatio = 0;
+          if (e.phaserCharging) {
+            e.phaserCharging = false;
+            e.phaserChargeTimer = 0;
+          }
+          if (e.iceWearCooldown <= 0) {
+            grid.wearSurfaceCell(cx, cy, SURFACE_IDS.ICE, 1);
+            e.iceWearCooldown = 0.24;
+          }
+          if (e.sparkCooldown <= 0) {
+            this.spawnImpactParticles(e.x, e.y, '#9be7ff', 2, 0.5);
+            e.sparkCooldown = 0.25;
           }
         } else if (surf === SURFACE_IDS.FIRE) {
-          // Feuer: fragile line, ignites enemy for limited duration
-          e.burnTimer = Math.max(e.burnTimer, fireDef.burnDuration);
+          // Synergy Thermoschock: Fire hitting chilled enemy triggers instant steam explosion!
+          if (mods.hasThermoschock && e.chillTimer > 0) {
+            e.chillTimer = 0;
+            grid.wearSurfaceCell(cx, cy, SURFACE_IDS.FIRE, 1);
+            this.triggerThermoShock(e.x, e.y, grid, mods, pendingSpawns, 0);
+            if (e.dead || e.dying) continue;
+          }
+          // Feuer: fragile line, ignites enemy for limited duration (+25% Zeitlupe, +20% Inferno-Set!)
+          e.burnTimer = Math.max(e.burnTimer, fireDef.burnDuration * fireDurMult);
           if (e.fireWearCooldown <= 0) {
             grid.wearSurfaceCell(cx, cy, SURFACE_IDS.FIRE, 1);
             e.fireWearCooldown = 0.16;
@@ -1361,50 +2576,58 @@ export class EntityManager {
           if (e.isOiled && e.fireburstCooldown <= 0) {
             e.fireburstCooldown = 0.6;
             this.triggerFireburst(e.x, e.y, grid, mods, pendingSpawns, 0);
-            if (e.dead) continue;
+            if (e.dead || e.dying) continue;
           }
           if (e.sparkCooldown <= 0) {
             this.spawnImpactParticles(e.x, e.y, '#ff7b1c', 2, 0.7);
             e.sparkCooldown = 0.18;
           }
         } else if (surf === SURFACE_IDS.BURNING_OIL) {
+          // Synergy Thermoschock on burning oil too
+          if (mods.hasThermoschock && e.chillTimer > 0) {
+            e.chillTimer = 0;
+            this.triggerThermoShock(e.x, e.y, grid, mods, pendingSpawns, 0);
+            if (e.dead || e.dying) continue;
+          }
           // Inferno: enemies ignited by burning oil burn permanently until death!
           e.burnPermanent = true;
-          e.burnTimer = Math.max(e.burnTimer, fireDef.burnDuration);
+          e.burnTimer = Math.max(e.burnTimer, fireDef.burnDuration * durMult);
           e.isOiled = true;
-          surfaceSpeedMult = 0.72;
+          surfaceSpeedMult *= 0.72;
           this.applyDamageToEnemy(
             e,
             oilDef.burnDps * mods.elementDamageMult * dt,
             true,
             grid,
             mods,
-            pendingSpawns
+            pendingSpawns,
+            0,
+            'fire'
           );
-          if (e.dead) continue;
+          if (e.dead || e.dying) continue;
         } else if (surf === SURFACE_IDS.ACID) {
           // Walkable Säure line: deals NO direct damage — strictly corrodes/weakens enemies
-          // (+50 % damage taken from walls/fire/poison/lightning; leaves Acid Puddle on death)
           e.corroded = true;
           e.acidFlash = 0.7;
           if (e.acidWearCooldown <= 0) {
+            e.acidStacks = Math.min(maxStacks, (e.acidStacks || 0) + 1);
             grid.wearSurfaceCell(cx, cy, SURFACE_IDS.ACID, 1);
             e.acidWearCooldown = 0.22;
           }
-          // Synergy Feuer + Säure (Säure-Verpuffung): burning enemy crossing Acid detonates it!
           if (e.burnTimer > 0 || e.burnPermanent) {
             grid.wearSurfaceCell(cx, cy, SURFACE_IDS.ACID, 99);
             this.triggerAcidBlast(e.x, e.y, grid, mods, pendingSpawns, 0);
-            if (e.dead) continue;
+            if (e.dead || e.dying) continue;
           } else if (e.sparkCooldown <= 0) {
             this.spawnImpactParticles(e.x, e.y, '#62eb46', 2, 0.55);
             e.sparkCooldown = 0.22;
           }
         } else if (surf === SURFACE_IDS.POISON) {
-          // Walkable Gift line: poisons enemy (contagious DoT) without blocking; wears down on passage
-          e.poisonTimer = Math.max(e.poisonTimer, poisonDef.poisonDuration);
+          // Walkable Gift line: poisons enemy (stacks up to 3x with Doppel-Destillat, +25% dur with Zeitlupe!)
+          e.poisonTimer = Math.max(e.poisonTimer, poisonDef.poisonDuration * durMult);
           e.hasBeenPoisoned = true;
           if (e.poisonWearCooldown <= 0) {
+            e.poisonStacks = Math.min(maxStacks, (e.poisonStacks || 0) + 1);
             grid.wearSurfaceCell(cx, cy, SURFACE_IDS.POISON, 1);
             e.poisonWearCooldown = 0.22;
           }
@@ -1413,8 +2636,9 @@ export class EntityManager {
             e.sparkCooldown = 0.22;
           }
         } else if (surf === SURFACE_IDS.ACID_PUDDLE) {
-          // Säure-Pfütze: corrodes further enemies + light acid DoT
+          // Säure-Pfütze: corrodes further enemies + stacked acid DoT
           e.corroded = true;
+          e.acidStacks = Math.max(1, e.acidStacks || 1);
           e.acidFlash = 0.5;
           // Synergy Feuer + Säure (Säure-Verpuffung): burning enemy in Acid Puddle explodes it!
           if (e.burnTimer > 0 || e.burnPermanent) {
@@ -1422,13 +2646,16 @@ export class EntityManager {
             this.triggerAcidBlast(e.x, e.y, grid, mods, pendingSpawns, 0);
             if (e.dead) continue;
           } else {
+            const stackMult = 1 + Math.max(0, e.acidStacks - 1) * 0.55;
             this.applyDamageToEnemy(
               e,
-              acidDef.puddleDps * mods.elementDamageMult * dt,
+              acidDef.puddleDps * stackMult * mods.elementDamageMult * dt,
               true,
               grid,
               mods,
-              pendingSpawns
+              pendingSpawns,
+              0,
+              'acid'
             );
             if (e.dead) continue;
             if (e.sparkCooldown <= 0) {
@@ -1437,26 +2664,36 @@ export class EntityManager {
             }
           }
         } else if (surf === SURFACE_IDS.LIGHTNING) {
-          // Blitz: shocks enemy, wears down per discharge, triggers Chain Lightning (up to 3 neighbors)
+          // Blitz: shocks enemy (2x faster with Überladung!), triggers Chain Lightning
           if (e.shockCooldown <= 0) {
-            e.shockCooldown = 0.28;
+            e.shockCooldown = mods.hasUeberladung ? 0.14 : 0.28;
             grid.wearSurfaceCell(cx, cy, SURFACE_IDS.LIGHTNING, 1);
             this.triggerChainLightning(e, i, grid, mods, pendingSpawns);
             if (e.dead) continue;
           }
         }
 
+        // Ongoing Chill slow (Frost lasts ~2.6s after leaving Ice strip)
+        if (e.chillTimer > 0) {
+          surfaceSpeedMult *= iceDef.slowFactor;
+        }
+
         // Synergy Stahlmauer + Blitz (Elektrozaun): enemies walking along charged steel take lightning damage!
         if (grid.hasAdjacentChargedSteel(cx, cy)) {
           const fenceMult = e.corroded ? boltDef.corrosionMult : 1;
-          this.applyDamageToEnemy(
+          const killedByFence = this.applyDamageToEnemy(
             e,
             steelDef.electroDps * mods.elementDamageMult * fenceMult * dt,
             true,
             grid,
             mods,
-            pendingSpawns
+            pendingSpawns,
+            0,
+            'lightning'
           );
+          if (killedByFence) {
+            this.queueSfx('lightningKill');
+          }
           if (e.dead) continue;
 
           // Duo Hochspannung: Electro-Fence briefly stuns enemies on contact!
@@ -1470,6 +2707,31 @@ export class EntityManager {
           }
         }
 
+        // Synergy Stahlmauer + Feuer (Glüh-Barriere): red-hot steel ignites & sears touching enemies!
+        if (grid.hasAdjacentHeatedSteel(cx, cy)) {
+          if (mods.hasThermoschock && e.chillTimer > 0) {
+            e.chillTimer = 0;
+            this.triggerThermoShock(e.x, e.y, grid, mods, pendingSpawns, 0);
+            if (e.dead || e.dying) continue;
+          }
+          e.burnTimer = Math.max(e.burnTimer, fireDef.burnDuration * fireDurMult);
+          this.applyDamageToEnemy(
+            e,
+            (steelDef.heatedDps || 3.6) * mods.elementDamageMult * dt,
+            true,
+            grid,
+            mods,
+            pendingSpawns,
+            0,
+            'fire'
+          );
+          if (e.dead || e.dying) continue;
+          if (e.sparkCooldown <= 0) {
+            this.spawnImpactParticles(e.x, e.y, '#ff7b1c', 2, 0.75);
+            e.sparkCooldown = 0.2;
+          }
+        }
+
         // Ongoing Burn DoT (permanent if ignited by Inferno!)
         if (e.burnTimer > 0 || e.burnPermanent) {
           if (!e.burnPermanent) {
@@ -1479,7 +2741,7 @@ export class EntityManager {
             fireDef.burnDps *
             mods.elementDamageMult *
             (e.isOiled ? fireDef.oiledBurnMult : 1);
-          this.applyDamageToEnemy(e, dps * dt, true, grid, mods, pendingSpawns);
+          this.applyDamageToEnemy(e, dps * dt, true, grid, mods, pendingSpawns, 0, 'fire');
           if (e.dead) continue;
 
           if (e.sparkCooldown <= 0) {
@@ -1488,27 +2750,81 @@ export class EntityManager {
           }
         }
 
-        // Ongoing Poison DoT + purple mist contagion to nearby uninfected neighbors
+        // Ongoing Poison DoT (stacks up to 3x with Doppel-Destillat!) + purple mist contagion
         if (e.poisonTimer > 0) {
           e.poisonTimer = Math.max(0, e.poisonTimer - dt);
           e.poisonSpreadCooldown -= dt;
           if (e.poisonSpreadCooldown <= 0) {
             e.poisonSpreadCooldown = poisonDef.spreadInterval;
-            this.spreadPoisonFrom(e);
+            this.spreadPoisonFrom(e, mods.hasSetAlchemy ? 1.25 : 1);
           }
+          const pStacks = Math.max(1, e.poisonStacks || 1);
+          const pStackMult = 1 + (pStacks - 1) * 0.55;
           this.applyDamageToEnemy(
             e,
-            poisonDef.poisonDps * mods.elementDamageMult * dt,
+            poisonDef.poisonDps * pStackMult * mods.elementDamageMult * dt,
             true,
             grid,
             mods,
-            pendingSpawns
+            pendingSpawns,
+            0,
+            'poison'
           );
           if (e.dead) continue;
 
           if (e.sparkCooldown <= 0) {
             this.spawnImpactParticles(e.x, e.y, '#b961f0', 1, 0.4);
             e.sparkCooldown = 0.24;
+          }
+        }
+      }
+
+      // Phasen-Springer 0.8s charge-up in front of a thin wall (interrupted by Frost!)
+      if (e.phaserCharging) {
+        if (e.chillTimer > 0) {
+          e.phaserCharging = false;
+          e.phaserChargeTimer = 0;
+          this.spawnImpactParticles(e.x, e.y, '#9be7ff', 5, 1.0);
+        } else {
+          e.phaserChargeTimer -= dt;
+          if (e.phaserChargeTimer <= 0) {
+            e.phaserCharging = false;
+            e.hasPhasedJump = true;
+            this.trySpringerJump(
+              e,
+              e.phaserDirX,
+              e.phaserDirY,
+              grid,
+              heartRadius,
+              e.phaserMaxJumpPx
+            );
+          }
+          continue;
+        }
+      }
+
+      // Sturm-Läufer (charger): builds momentum on open ground + emits small pixel dust puffs!
+      if (e.isCharger) {
+        if (e.chillTimer > 0 || e.chewTimer > 0) {
+          e.chargeRatio = 0;
+        } else if (!e.inGravityField) {
+          e.chargeRatio = Math.min(1, e.chargeRatio + e.chargeRampRate * dt);
+        }
+        if (e.chargeRatio > 0.35) {
+          e.dustTimer -= dt;
+          if (e.dustTimer <= 0) {
+            e.dustTimer = 0.14;
+            this.particles.push({
+              x: e.x + (Math.random() - 0.5) * 6,
+              y: e.y + 4,
+              vx: (Math.random() - 0.5) * 14,
+              vy: -10 - Math.random() * 8,
+              gravity: 0,
+              life: 0.22,
+              maxLife: 0.22,
+              size: 2,
+              color: '#879978',
+            });
           }
         }
       }
@@ -1528,7 +2844,7 @@ export class EntityManager {
       const hx = toHeartX / toHeartLen;
       const hy = toHeartY / toHeartLen;
 
-      const fw = e.flowWeight;
+      const fw = e.forceFlowTimer > 0 ? 1.0 : e.flowWeight;
       const dw = 1 - fw;
       let steerX = fx * fw + hx * dw;
       let steerY = fy * fw + hy * dw;
@@ -1549,7 +2865,9 @@ export class EntityManager {
 
       e.driftPhase += dt * e.driftFreq;
       let lateralOffset = 0;
-      if (e.zigzagAmp > 0) {
+      if (e.forceFlowTimer > 0) {
+        lateralOffset = 0;
+      } else if (e.zigzagAmp > 0) {
         // Schwarm-Mutter visible zigzag weave
         lateralOffset = Math.sin(e.bossPhase * e.zigzagFreq) * e.zigzagAmp;
       } else if (e.erraticMove) {
@@ -1564,13 +2882,14 @@ export class EntityManager {
 
       let sepX = 0;
       let sepY = 0;
-      const localSepScale = e.gapHunter
-        ? 0
-        : e.isBoss
-          ? 0.04
-          : wantsBreach
-            ? sepStrength * 0.45
-            : sepStrength;
+      const localSepScale =
+        e.gapHunter || e.forceFlowTimer > 0
+          ? 0
+          : e.isBoss
+            ? 0.04
+            : wantsBreach
+              ? sepStrength * 0.45
+              : sepStrength;
 
       if (localSepScale > 0 && sepRadius > 0) {
         const bx = Math.max(0, Math.min(SEP_COLS - 1, (e.x / SEP_CELL_SIZE) | 0));
@@ -1611,14 +2930,28 @@ export class EntityManager {
         }
       }
 
-      let moveX = steerX + wigX + sepX * localSepScale;
-      let moveY = steerY + wigY + sepY * localSepScale;
+      let moveX = steerX + wigX + sepX * localSepScale + gravPullX;
+      let moveY = steerY + wigY + sepY * localSepScale + gravPullY;
+      // Ensure forward progress toward the Heart/flow is never canceled to 0 inside Gravity!
+      if (e.inGravityField) {
+        const forwardDot = moveX * steerX + moveY * steerY;
+        const minForward = 0.32;
+        if (forwardDot < minForward) {
+          const boost = minForward - forwardDot;
+          moveX += steerX * boost;
+          moveY += steerY * boost;
+        }
+      }
       const moveLen = Math.hypot(moveX, moveY) || 1;
       moveX /= moveLen;
       moveY /= moveLen;
 
       const chewFactor = e.chewTimer > 0 ? 0.2 : 1.0;
-      const step = e.speed * surfaceSpeedMult * chewFactor * dt;
+      const chargeSpeedMult = e.isCharger ? 1 + e.chargeRatio * (e.chargeMaxMult - 1) : 1.0;
+      const chronoBoost = e.speedBoostTimer > 0 ? e.speedBoostMult || 1.45 : 1.0;
+      const zeitlupeSlow = e.zeitlupeSlowTimer > 0 ? 0.70 : 1.0;
+      const step =
+        e.speed * surfaceSpeedMult * chargeSpeedMult * chronoBoost * zeitlupeSlow * chewFactor * dt;
       const nx = Math.max(4, Math.min(WORLD.width - 4, e.x + moveX * step));
       const ny = Math.max(4, Math.min(WORLD.height - 4, e.y + moveY * step));
       const ncx = grid.worldToCellX(nx);
@@ -1631,6 +2964,9 @@ export class EntityManager {
           !e.hasJumped &&
           this.trySpringerJump(e, moveX, moveY, grid, heartRadius)
         ) {
+          continue;
+        }
+        if (e.isPhaser && !e.hasPhasedJump && this.tryStartPhaserCharge(e, moveX, moveY, grid)) {
           continue;
         }
         const hitSteel = grid.wallType[nIdx] === WALL_TYPES.steel.id;
@@ -1655,8 +2991,19 @@ export class EntityManager {
               if (wallHp[grid.worldToCellY(fyStep) * cols + grid.worldToCellX(fxStep)] <= 0) {
                 e.x = fxStep;
                 e.y = fyStep;
+                e.forceFlowTimer = Math.max(e.forceFlowTimer, 0.9);
+              } else if (wallHp[cy * cols + grid.worldToCellX(fxStep)] <= 0) {
+                e.x = fxStep;
+                e.forceFlowTimer = Math.max(e.forceFlowTimer, 0.9);
+              } else if (wallHp[grid.worldToCellY(fyStep) * cols + cx] <= 0) {
+                e.y = fyStep;
+                e.forceFlowTimer = Math.max(e.forceFlowTimer, 0.9);
               } else if (!hitSteel || e.explosionRadius > 0) {
                 this.resolveWallContact(e, i, ncx, ncy, nx, ny, grid, mods, pendingSpawns);
+                if (e.dead) continue;
+              } else {
+                // Steel pocket escape: follow lowest-dist open neighbor or chew nearby normal wall
+                this.tryEscapeWallPocket(e, i, cx, cy, step, grid, mods, pendingSpawns);
                 if (e.dead) continue;
               }
             }
@@ -1679,7 +3026,11 @@ export class EntityManager {
         const bossProbeBreach = e.isBoss && !e.gapHunter;
 
         if (
-          (wantsBreach || bossProbeBreach || e.explosionRadius > 0 || (e.canJumpWall && !e.hasJumped)) &&
+          (wantsBreach ||
+            bossProbeBreach ||
+            e.explosionRadius > 0 ||
+            (e.canJumpWall && !e.hasJumped) ||
+            (e.isPhaser && !e.hasPhasedJump)) &&
           wallHp[pIdx] > 0
         ) {
           if (
@@ -1687,6 +3038,9 @@ export class EntityManager {
             !e.hasJumped &&
             this.trySpringerJump(e, moveX, moveY, grid, heartRadius)
           ) {
+            continue;
+          }
+          if (e.isPhaser && !e.hasPhasedJump && this.tryStartPhaserCharge(e, moveX, moveY, grid)) {
             continue;
           }
           const probeSteel = grid.wallType[pIdx] === WALL_TYPES.steel.id;
@@ -1703,14 +3057,103 @@ export class EntityManager {
         }
       }
 
-      // Check collision with Heart (No Boss Instant-Kill: Gnaw for Koloss, HP-proportional for others!)
-      const hitDist = heartRadius + e.size * 0.45;
+      // Anti-stuck progress monitor & softlock failsafe (never blocks tanks actively chewing walls!)
+      if (e.chewTimer > 0 || e.gnawingHeart || e.drainingHeart || e.flurryRemaining > 0) {
+        e.stuckTimer = 0;
+        e.stuckAnchorX = e.x;
+        e.stuckAnchorY = e.y;
+      } else {
+        const movedFromAnchor = Math.hypot(e.x - e.stuckAnchorX, e.y - e.stuckAnchorY);
+        if (movedFromAnchor >= 10) {
+          e.stuckTimer = 0;
+          e.stuckAnchorX = e.x;
+          e.stuckAnchorY = e.y;
+        } else {
+          e.stuckTimer += dt;
+          if (e.stuckTimer >= ENEMY_BALANCE.stuckUnstickTime && e.forceFlowTimer <= 0) {
+            e.forceFlowTimer = 2.0;
+          }
+          // Boss unstick breach after 14s so slow/stun locks never silently delete a healthy Boss!
+          if (
+            e.isBoss &&
+            e.stuckTimer >= (ENEMY_BALANCE.stuckBossUnstickTime || 14.0) &&
+            e.stuckTimer < ENEMY_BALANCE.stuckBossFailsafeTime
+          ) {
+            const bcx = grid.worldToCellX(e.x);
+            const bcy = grid.worldToCellY(e.y);
+            const res = grid.explodeWallRadius(bcx, bcy, 2.4, 999);
+            if (res.cellsDestroyed > 0) {
+              this.spawnImpactParticles(e.x, e.y, '#ffe852', 8, 1.2);
+              e.stuckTimer = 0;
+              e.stuckAnchorX = e.x;
+              e.stuckAnchorY = e.y;
+              e.forceFlowTimer = 2.5;
+            }
+          }
+          const failsafeLimit = e.isBoss
+            ? ENEMY_BALANCE.stuckBossFailsafeTime
+            : ENEMY_BALANCE.stuckFailsafeTime;
+          if (e.stuckTimer >= failsafeLimit) {
+            // Truly trapped beyond failsafe limit: cleanly dissolve so wave can never softlock
+            this.spawnImpactParticles(e.x, e.y, '#384830', 5, 0.85);
+            e.dead = true;
+            continue;
+          }
+        }
+      }
+
+      // Check collision with Heart (4 distinct Boss heart patterns: gnaw, flurry, drain, brood_crash!)
+      const extraRange = e.isBoss && e.heartPattern === 'drain' ? 18 : 0;
+      const hitDist = heartRadius + e.size * 0.45 + extraRange;
       const hdx = e.x - HEART.x;
       const hdy = e.y - HEART.y;
       if (hdx * hdx + hdy * hdy <= hitDist * hitDist) {
         if (e.isBoss && e.heartPattern === 'gnaw') {
           e.gnawingHeart = true;
           e.gnawTimer = 0.05; // Immediate first bite, then every ~0.95s
+        } else if (e.isBoss && e.heartPattern === 'flurry') {
+          e.flurryRemaining = e.flurryStrikes || 3;
+          e.flurryTimer = 0.04;
+        } else if (e.isBoss && e.heartPattern === 'drain') {
+          e.drainingHeart = true;
+          e.drainTimer = 0.12;
+        } else if (e.isBoss && e.heartPattern === 'brood_crash') {
+          const ratio = Math.max(0.2, e.hp / Math.max(1, e.maxHp));
+          const bossDmg = Math.max(3, Math.ceil(ratio * e.heartDamage));
+          heartDamageTaken += bossDmg;
+          this.spawnImpactParticles(e.x, e.y, '#df2929', 14, 1.45);
+          this.spawnExplosionEffect(e.x, e.y, 24, 'fire');
+          // Burst into 4–5 mini-minions orbiting slightly outside the Heart!
+          const bCount = e.broodCount || 4;
+          const bType = e.broodType || 'swarm';
+          const bDef = ENEMY_TYPES[bType] || ENEMY_TYPES.swarm;
+          for (let k = 0; k < bCount; k++) {
+            const ang = -Math.PI * 0.88 + (k / Math.max(1, bCount - 1)) * Math.PI * 0.76;
+            const bx = Math.max(10, Math.min(WORLD.width - 10, HEART.x + Math.cos(ang) * (heartRadius + 24)));
+            const by = Math.max(10, Math.min(WORLD.height - 10, HEART.y + Math.sin(ang) * (heartRadius + 24)));
+            pendingSpawns.push(
+              this.createEnemyObject({
+                type: bDef.id,
+                x: bx,
+                y: by,
+                speed: this.waveEnemySpeed * bDef.speedMult,
+                hp: 1,
+                maxHp: 1,
+                wallDamage: bDef.wallDamage * this.waveWallDamageScale,
+                heartDamage: bDef.heartDamage,
+                size: bDef.size,
+                flowWeight: 0.85,
+                chewCooldown: 0,
+                breachSplash: 0,
+                explosionRadius: 0,
+                hitFlash: 0.5,
+                fanX: Math.cos(ang),
+                fanY: Math.sin(ang),
+                fanTimer: 0.25,
+              })
+            );
+          }
+          e.dead = true;
         } else if (e.isBoss) {
           const ratio = Math.max(0.15, e.hp / Math.max(1, e.maxHp));
           const bossDmg = Math.max(2, Math.ceil(ratio * e.heartDamage));
@@ -1746,9 +3189,17 @@ export class EntityManager {
     this.updateParticles(dt);
     this.updateExplosions(dt);
     this.updateLightningBolts(dt);
+    this.updateHealRings(dt);
+    this.updateEraseCones(dt);
+    this.updateFloatingPopups(dt);
 
     const waveCleared = enemies.length === 0 && this.spawnQueue.length === 0;
-    return { heartDamageTaken, waveCleared };
+    return {
+      heartDamageTaken,
+      heartShieldStrip,
+      waveCleared,
+      bossSlainByCombat: this.bossSlainByCombat,
+    };
   }
 
   updateGameOverAmbient(dt) {
@@ -1771,6 +3222,40 @@ export class EntityManager {
     this.updateParticles(dt);
     this.updateExplosions(dt);
     this.updateLightningBolts(dt);
+    this.updateHealRings(dt);
+    this.updateEraseCones(dt);
+    this.updateFloatingPopups(dt);
+  }
+
+  updateHealRings(dt) {
+    for (let i = this.healRings.length - 1; i >= 0; i--) {
+      const r = this.healRings[i];
+      r.life -= dt;
+      if (r.life <= 0) {
+        this.healRings.splice(i, 1);
+      }
+    }
+  }
+
+  updateEraseCones(dt) {
+    for (let i = this.eraseCones.length - 1; i >= 0; i--) {
+      const c = this.eraseCones[i];
+      c.life -= dt;
+      if (c.life <= 0) {
+        this.eraseCones.splice(i, 1);
+      }
+    }
+  }
+
+  updateFloatingPopups(dt) {
+    for (let i = this.floatingPopups.length - 1; i >= 0; i--) {
+      const p = this.floatingPopups[i];
+      p.life -= dt;
+      p.y -= 24 * dt;
+      if (p.life <= 0) {
+        this.floatingPopups.splice(i, 1);
+      }
+    }
   }
 
   updateParticles(dt) {

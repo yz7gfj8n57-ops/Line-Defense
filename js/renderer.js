@@ -9,6 +9,11 @@ import {
 } from './config.js';
 import { PHASE } from './state.js';
 import { t } from './i18n.js';
+import {
+  drawEnemySprite,
+  drawBossSpriteCached,
+  renderSpritePreviewIcon,
+} from './sprites.js';
 
 // Crisp 13x12 pixel-art heart sprite:
 // 1 = dark outline, 2 = main red fill, 3 = bright shine, 4 = deep crimson shade
@@ -180,6 +185,162 @@ const SHIELD_PIXELS = [
   '   111   ',
 ];
 
+// Phase 3: 4 new crisp tactical enemy silhouettes (8x8 px)
+// 1 = dark outline, 2 = main body, 3 = highlight/trim, 4 = bright core/emblem
+const CHARGER_PIXELS = [
+  '11    11',
+  '13111131',
+  ' 122221 ',
+  '12244221',
+  '12322321',
+  ' 122221 ',
+  '  1331  ',
+  '   11   ',
+];
+
+const HEALER_PIXELS = [
+  '  1111  ',
+  ' 122221 ',
+  '12244221',
+  '12444421',
+  '12444421',
+  '12244221',
+  ' 122221 ',
+  '  1111  ',
+];
+
+const ABSORBER_PIXELS = [
+  '   44   ',
+  '   11   ',
+  ' 113311 ',
+  '13244231',
+  '12222221',
+  '13233231',
+  ' 122221 ',
+  '  1111  ',
+];
+
+const PHASER_PIXELS = [
+  '   11   ',
+  '  1331  ',
+  ' 132231 ',
+  '13244231',
+  '13244231',
+  ' 132231 ',
+  '  1221  ',
+  '  1  1  ',
+];
+
+/**
+ * Delegates Wave Preview icon rendering directly to the central cached Pixel-Art Sprite Engine.
+ */
+export function renderEnemyMiniIcon(canvas, typeKey, bossId = null, unknown = false) {
+  renderSpritePreviewIcon(canvas, typeKey, bossId, unknown);
+}
+
+/**
+ * Renders a crisp 14x14 retro pixel stroke icon (used in both the vertical Ink Bar and 4-Slot Palette).
+ */
+export function drawStrokePixelSymbol(ctx, x, y, size, typeKey, drawFrame = true) {
+  if (drawFrame) {
+    ctx.fillStyle = 'rgba(22, 32, 20, 0.35)';
+    ctx.fillRect(x + 2, y + 2, size, size);
+    ctx.fillStyle = '#162014';
+    ctx.fillRect(x, y, size, size);
+    ctx.fillStyle = '#a8b896';
+    ctx.fillRect(x + 2, y + 2, size - 4, size - 4);
+  }
+
+  if (typeKey === 'standard') {
+    ctx.fillStyle = '#384830';
+    ctx.fillRect(x + 3, y + 3, 4, 3);
+    ctx.fillRect(x + 8, y + 3, 3, 3);
+    ctx.fillRect(x + 3, y + 7, 2, 4);
+    ctx.fillRect(x + 6, y + 7, 5, 4);
+  } else if (typeKey === 'oil') {
+    ctx.fillStyle = '#2b2016';
+    ctx.fillRect(x + 6, y + 3, 2, 2);
+    ctx.fillRect(x + 5, y + 5, 4, 2);
+    ctx.fillRect(x + 4, y + 7, 6, 3);
+    ctx.fillRect(x + 5, y + 10, 4, 1);
+    ctx.fillStyle = '#8a6644';
+    ctx.fillRect(x + 5, y + 7, 1, 2);
+  } else if (typeKey === 'fire') {
+    ctx.fillStyle = '#e04810';
+    ctx.fillRect(x + 6, y + 3, 2, 2);
+    ctx.fillRect(x + 5, y + 5, 4, 2);
+    ctx.fillRect(x + 4, y + 7, 6, 4);
+    ctx.fillStyle = '#ffeb57';
+    ctx.fillRect(x + 6, y + 7, 2, 3);
+  } else if (typeKey === 'acid') {
+    ctx.fillStyle = '#2e8f1f';
+    ctx.fillRect(x + 6, y + 3, 2, 2);
+    ctx.fillRect(x + 4, y + 5, 6, 5);
+    ctx.fillStyle = '#82ff59';
+    ctx.fillRect(x + 5, y + 6, 2, 2);
+    ctx.fillRect(x + 8, y + 8, 1, 1);
+  } else if (typeKey === 'poison') {
+    ctx.fillStyle = '#7c24ad';
+    ctx.fillRect(x + 4, y + 6, 5, 5);
+    ctx.fillRect(x + 8, y + 3, 3, 3);
+    ctx.fillStyle = '#df9eff';
+    ctx.fillRect(x + 5, y + 7, 2, 2);
+    ctx.fillRect(x + 9, y + 4, 1, 1);
+  } else if (typeKey === 'lightning') {
+    ctx.fillStyle = '#1d7e9e';
+    ctx.fillRect(x + 6, y + 3, 4, 2);
+    ctx.fillRect(x + 4, y + 5, 6, 2);
+    ctx.fillRect(x + 6, y + 7, 4, 2);
+    ctx.fillRect(x + 5, y + 9, 3, 2);
+    ctx.fillStyle = '#fff066';
+    ctx.fillRect(x + 7, y + 3, 2, 2);
+    ctx.fillRect(x + 5, y + 5, 4, 2);
+    ctx.fillRect(x + 7, y + 7, 2, 2);
+    ctx.fillRect(x + 6, y + 9, 1, 2);
+  } else if (typeKey === 'steel') {
+    ctx.fillStyle = '#7c8c99';
+    ctx.fillRect(x + 3, y + 3, 8, 8);
+    ctx.fillStyle = '#d8e4ee';
+    ctx.fillRect(x + 4, y + 4, 6, 6);
+    ctx.fillStyle = '#162014';
+    ctx.fillRect(x + 4, y + 4, 1, 1);
+    ctx.fillRect(x + 9, y + 4, 1, 1);
+    ctx.fillRect(x + 4, y + 9, 1, 1);
+    ctx.fillRect(x + 9, y + 9, 1, 1);
+  } else if (typeKey === 'ice') {
+    ctx.fillStyle = '#25769c';
+    ctx.fillRect(x + 3, y + 3, 8, 8);
+    ctx.fillStyle = '#6ccded';
+    ctx.fillRect(x + 4, y + 4, 6, 6);
+    ctx.fillStyle = '#e6fbff';
+    ctx.fillRect(x + 4, y + 4, 6, 1);
+    ctx.fillRect(x + 4, y + 7, 2, 1);
+    ctx.fillRect(x + 6, y + 6, 2, 1);
+    ctx.fillRect(x + 8, y + 5, 2, 1);
+  } else if (typeKey === 'gravity') {
+    ctx.fillStyle = '#e03c8a';
+    ctx.fillRect(x + 3, y + 3, 8, 8);
+    ctx.fillStyle = '#ff7eb6';
+    ctx.fillRect(x + 4, y + 4, 6, 6);
+    ctx.fillStyle = '#0d0a14';
+    ctx.fillRect(x + 5, y + 5, 4, 4);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x + 6, y + 6, 1, 1);
+  }
+}
+
+export function renderStrokePaletteIcon(canvas, typeKey) {
+  if (!canvas) return;
+  canvas.width = 14;
+  canvas.height = 14;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, 14, 14);
+  ctx.fillStyle = '#a8b896';
+  ctx.fillRect(0, 0, 14, 14);
+  drawStrokePixelSymbol(ctx, 0, 0, 14, typeKey, false);
+}
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -189,7 +350,24 @@ export class Renderer {
     this.inkEmptyAlertTimer = 0;
     this.screenShake = 0;
     this.rulerPreview = null;
+    this.isDrawingFade = false;
+    this.blindTrails = [];
     this.resize();
+  }
+
+  setDrawingFade(active) {
+    this.isDrawingFade = Boolean(active);
+  }
+
+  addBlindTrail(x, y, color = '#5e4b7d') {
+    if (this.blindTrails.length > 140) this.blindTrails.shift();
+    this.blindTrails.push({
+      x: Math.round(x),
+      y: Math.round(y),
+      life: 0.28,
+      maxLife: 0.28,
+      color,
+    });
   }
 
   addScreenShake(intensity) {
@@ -227,6 +405,15 @@ export class Renderer {
     if (this.noDrawAlertTimer > 0) this.noDrawAlertTimer = Math.max(0, this.noDrawAlertTimer - dt);
     if (this.inkEmptyAlertTimer > 0) this.inkEmptyAlertTimer = Math.max(0, this.inkEmptyAlertTimer - dt);
     if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - dt * 24);
+    if (this.blindTrails.length > 0) {
+      let w = 0;
+      for (let i = 0; i < this.blindTrails.length; i++) {
+        const b = this.blindTrails[i];
+        b.life -= dt;
+        if (b.life > 0) this.blindTrails[w++] = b;
+      }
+      this.blindTrails.length = w;
+    }
 
     const ctx = this.ctx;
     ctx.save();
@@ -249,6 +436,8 @@ export class Renderer {
     const isLiveBuild =
       state.phase === PHASE.WAVE && Boolean(waveConfig.bossDef && waveConfig.bossDef.liveBuild);
     const isDrawingActive = state.phase === PHASE.BUILD || isLiveBuild;
+    const isCorrectionActive =
+      state.phase === PHASE.WAVE && !isLiveBuild && Boolean(state.run.hasKorrekturTinte);
     const isBlindBuild =
       state.phase === PHASE.BUILD && Boolean(waveConfig.bossDef && waveConfig.bossDef.blindBuild);
 
@@ -283,11 +472,23 @@ export class Renderer {
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(grid.wallCanvas, 0, 0, WORLD.width, WORLD.height);
       }
+    } else if (this.blindTrails.length > 0) {
+      // Der Schatten Blind-Build: brief 0.28s fading ghost-glow right behind the brush!
+      for (let i = 0; i < this.blindTrails.length; i++) {
+        const b = this.blindTrails[i];
+        const a = Math.max(0, b.life / b.maxLife);
+        ctx.globalAlpha = a * 0.65;
+        ctx.fillStyle = b.color;
+        ctx.fillRect(b.x - 3, b.y - 3, 6, 6);
+        ctx.fillStyle = '#e6f2d0';
+        ctx.fillRect(b.x - 1, b.y - 1, 2, 2);
+      }
+      ctx.globalAlpha = 1;
     }
 
     // Lineal-Zwang straight-line preview while dragging
-    if (isDrawingActive && this.rulerPreview) {
-      this.drawRulerPreview(ctx, state, this.rulerPreview, isBlindBuild);
+    if ((isDrawingActive || isCorrectionActive) && this.rulerPreview) {
+      this.drawRulerPreview(ctx, state, this.rulerPreview, isBlindBuild, isCorrectionActive);
     }
 
     // 6. Heart (shrinks visually with HP; shows crisp pixel Ink Shield when active)
@@ -299,19 +500,22 @@ export class Renderer {
     // 7. Enemies (sharp square pixel-art sprites + elemental status pixels)
     this.drawEnemies(ctx, entities.enemies, time);
 
-    // 8. Pixel explosions, chain lightning bolts & impact particles
+    // 8. Pixel explosions, healing/knockback rings, eraser cones, chain lightning bolts, particles & micro pop-ups
+    this.drawHealRings(ctx, entities.healRings);
+    this.drawEraseCones(ctx, entities.eraseCones);
     this.drawExplosions(ctx, entities.explosions);
     this.drawLightningBolts(ctx, entities.lightningBolts);
     this.drawParticles(ctx, entities.particles);
+    this.drawFloatingPopups(ctx, entities.floatingPopups);
 
     // 8b. Nebel event: subtle stepped pixel fog along screen borders
     if (hasEdgeFog && (state.phase === PHASE.BUILD || state.phase === PHASE.WAVE)) {
       this.drawEdgePixelFog(ctx, time);
     }
 
-    // 9. Vertical Ink Bar on right edge during Build Phase & Trickster Live-Build
-    if (isDrawingActive) {
-      this.drawInkBar(ctx, state);
+    // 9. Vertical Ink Bar on right edge during Build Phase, Trickster Live-Build & Korrektur-Tinte
+    if (isDrawingActive || isCorrectionActive) {
+      this.drawInkBar(ctx, state, isCorrectionActive);
     }
 
     ctx.restore();
@@ -512,162 +716,187 @@ export class Renderer {
   }
 
   /**
-   * Renders all enemy types as crisp, sharp-cornered pixel-art sprites + status pixels.
+   * Renders all regular enemies & massive bosses via the cached Game-Boy Pixel-Art Sprite Engine,
+   * keeping visual sprite dimensions cleanly decoupled from collision hitboxes.
    */
   drawEnemies(ctx, enemies, time) {
     if (enemies.length === 0) return;
 
-    // Batch 1: Swarm (pure sharp 5x5 deepest LCD black-green squares)
-    ctx.fillStyle = '#162014';
+    const unitBarColor = {
+      brecher: '#9c3688',
+      splitter: '#f0c441',
+      springer: '#6ce0b8',
+      schild: '#60a5fa',
+      charger: '#de6228',
+      healer: '#5ad18a',
+      absorber: '#69b8cc',
+      phaser: '#b86ef5',
+    };
+
+    const unitBarOffset = {
+      brecher: 11,
+      schild: 10,
+      absorber: 10,
+      splitter: 10,
+      charger: 10,
+      healer: 10,
+      phaser: 10,
+      springer: 9,
+    };
+
+    // Pass 1: Regular non-boss, non-ghost enemies (animated 10x10..16x16 cached pixel sprites)
+    const damagedBars = [];
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
-      if (e.type !== 'swarm') continue;
-      const px = Math.round(e.x);
-      const py = Math.round(e.y - (e.jumpHeight || 0));
-      ctx.fillRect(px - 2, py - 2, 5, 5);
-    }
+      if (e.type === 'boss' || e.type === 'ghost') continue;
 
-    // Batch 2: Sprenger (sharp 6x6 orange/red blinking bomb square with bright fuse pixel)
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
-      if (e.type !== 'sprenger') continue;
-      const px = Math.round(e.x);
-      const py = Math.round(e.y - (e.jumpHeight || 0));
-      const blinkHot = Math.floor((time * 9 + e.driftPhase) % 2) === 0;
-      ctx.fillStyle = '#4f0c00';
-      ctx.fillRect(px - 3, py - 3, 6, 6);
-      ctx.fillStyle = blinkHot ? '#ff6d00' : '#e01b1b';
-      ctx.fillRect(px - 2, py - 2, 4, 4);
-      ctx.fillStyle = blinkHot ? '#fff066' : '#ff9f1c';
-      ctx.fillRect(px - 1, py - 1, 2, 2);
-    }
-
-    // Batch 3: Brecher (sharp 9x9 dark violet/crimson heavy pixel tank + HP bar when damaged)
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
-      if (e.type !== 'brecher') continue;
-      const px = Math.round(e.x);
-      const py = Math.round(e.y - (e.jumpHeight || 0));
-      const flash = e.hitFlash > 0;
-      ctx.fillStyle = '#240826';
-      ctx.fillRect(px - 4, py - 4, 9, 9);
-      ctx.fillStyle = flash ? '#d95fc2' : '#5e1758';
-      ctx.fillRect(px - 3, py - 3, 7, 7);
-      ctx.fillStyle = flash ? '#ffffff' : '#942c7e';
-      ctx.fillRect(px - 2, py - 3, 5, 2);
-
-      if (e.hp < e.maxHp) {
-        this.drawUnitHpBar(ctx, px, py - 8, 12, 3, e.hp / e.maxHp, '#c43ba8');
-      }
-    }
-
-    // Batch 3b: Splitter (sharp 8x8 amber segmented pixel block that splits into 3 Swarm)
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
-      if (e.type !== 'splitter') continue;
-      const px = Math.round(e.x);
-      const py = Math.round(e.y - (e.jumpHeight || 0));
-      const flash = e.hitFlash > 0;
-      ctx.fillStyle = '#3d2805';
-      ctx.fillRect(px - 4, py - 4, 8, 8);
-      ctx.fillStyle = flash ? '#fff6b3' : '#e6ab22';
-      ctx.fillRect(px - 3, py - 3, 6, 6);
-      // 3-way split seam + bright core pixels
-      ctx.fillStyle = '#5c3b07';
-      ctx.fillRect(px, py - 3, 1, 3);
-      ctx.fillRect(px - 3, py, 6, 1);
-      ctx.fillStyle = flash ? '#ffffff' : '#fff299';
-      ctx.fillRect(px - 2, py - 2, 1, 1);
-      ctx.fillRect(px + 1, py - 2, 1, 1);
-      ctx.fillRect(px - 1, py + 1, 2, 1);
-
-      if (e.hp < e.maxHp) {
-        this.drawUnitHpBar(ctx, px, py - 8, 10, 3, e.hp / e.maxHp, '#f0b829');
-      }
-    }
-
-    // Batch 3c: Springer (sharp 7x7 teal jumper with spring crest & airborne arc shadow)
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
-      if (e.type !== 'springer') continue;
       const px = Math.round(e.x);
       const groundY = Math.round(e.y);
       const lift = e.jumpHeight > 0 ? Math.round(e.jumpHeight) : 0;
-      const py = groundY - lift;
-      const flash = e.hitFlash > 0;
 
+      // Ground shadow while leaping (Springer / Phasen-Springer)
       if (lift > 0) {
-        ctx.fillStyle = 'rgba(20, 30, 26, 0.34)';
-        ctx.fillRect(px - 3, groundY + 2, 6, 2);
+        ctx.fillStyle = 'rgba(22, 32, 20, 0.34)';
+        ctx.fillRect(px - 4, groundY + 3, 8, 2);
       }
 
-      ctx.fillStyle = '#0b3d30';
-      ctx.fillRect(px - 3, py - 3, 7, 7);
-      ctx.fillStyle = flash ? '#c4fff0' : '#20c997';
-      ctx.fillRect(px - 2, py - 2, 5, 5);
-      // Bright spring chevron when jump is ready; muted once jump is used
-      ctx.fillStyle = flash
-        ? '#ffffff'
-        : !e.hasJumped
-          ? '#a6ffe2'
-          : '#137a5d';
-      ctx.fillRect(px - 1, py - 2, 3, 1);
-      ctx.fillRect(px, py - 1, 1, 2);
+      // Phasen-Springer 0.8s wall-leap charge telegraph ring
+      if (e.type === 'phaser' && e.phaserCharging) {
+        const prog = 1 - Math.max(0, e.phaserChargeTimer / Math.max(0.1, e.phaserChargeDuration));
+        const r = Math.round(6 + (1 - prog) * 6);
+        const hot = Math.floor(time * 22) & 1;
+        ctx.fillStyle = hot ? '#ffffff' : '#d896ff';
+        ctx.fillRect(px - r, groundY - r, r * 2, 1);
+        ctx.fillRect(px - r, groundY + r, r * 2, 1);
+        ctx.fillRect(px - r, groundY - r, 1, r * 2);
+        ctx.fillRect(px + r, groundY - r, 1, r * 2);
+      }
 
-      if (e.hp < e.maxHp) {
-        this.drawUnitHpBar(ctx, px, py - 7, 10, 3, e.hp / e.maxHp, '#20c997');
+      drawEnemySprite(ctx, e, time);
+
+      // Charger sprint highlight spark
+      if (e.type === 'charger' && e.chargeRatio > 0.35) {
+        const blink = Math.floor(time * 16 + e.driftPhase) & 1;
+        ctx.fillStyle = blink ? '#fff066' : '#ff6a14';
+        ctx.fillRect(px - 2, groundY - 9, 4, 2);
+      }
+
+      // Collect damaged multi-HP units for smart late-game HP-bar culling (max 14 bars!)
+      if (e.maxHp > 1 && e.hp < e.maxHp) {
+        damagedBars.push({
+          px,
+          y: groundY - lift - (unitBarOffset[e.type] || 9),
+          ratio: e.hp / e.maxHp,
+          priority: (e.maxHp >= 6 ? 0 : 1) + e.hp / e.maxHp,
+          color: unitBarColor[e.type] || '#c92a2a',
+        });
+      }
+
+      // Schild-Träger: show remaining shield pips (1–2) once chipped by elemental hits!
+      if (e.type === 'schild' && !e.shieldBroken && e.shieldHitsLeft > 0 && e.shieldHitsLeft < 3) {
+        const pipY = groundY - 13;
+        for (let p = 0; p < e.shieldHitsLeft; p++) {
+          ctx.fillStyle = '#162014';
+          ctx.fillRect(px - 4 + p * 4, pipY - 1, 3, 3);
+          ctx.fillStyle = '#7ce8ff';
+          ctx.fillRect(px - 3 + p * 4, pipY, 1, 1);
+        }
       }
     }
 
-    // Batch 3d: Schild-Träger (sharp 9x9 steel shield sprite, immune to elemental effects)
-    for (let i = 0; i < enemies.length; i++) {
-      const e = enemies[i];
-      if (e.type !== 'schild') continue;
-      this.drawShieldSprite(ctx, e);
+    // Smart HP-bar culling: draw at most 14 most-damaged heavy/special units so waves stay clean!
+    if (damagedBars.length > 0) {
+      if (damagedBars.length > 14) {
+        damagedBars.sort((a, b) => a.priority - b.priority);
+      }
+      const limit = Math.min(14, damagedBars.length);
+      for (let i = 0; i < limit; i++) {
+        const b = damagedBars[i];
+        this.drawUnitHpBar(ctx, b.px, b.y, 12, 3, b.ratio, b.color);
+      }
     }
 
-    // Batch 4: Pixel-Titan Boss (crisp 16x16 sprite + always-visible pixel HP bar)
+    // Pass 2: Massive animated Boss sprites (26x26..34x34 with Phase-2 cracks & Telegraph)
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (e.type !== 'boss') continue;
-      this.drawBossSprite(ctx, e);
+      if (e.drainingHeart && !e.dying) {
+        const beamCol =
+          e.bossId === 'chrono'
+            ? '#f2d06b'
+            : e.bossId === 'phasen_wanderer'
+              ? '#38bdf8'
+              : '#818cf8';
+        this.drawPixelLine(ctx, HEART.x, HEART.y, e.x, e.y, beamCol, 2);
+        const phase = (time * 3.5) % 1;
+        for (let s = 0; s < 3; s++) {
+          const frac = (phase + s / 3) % 1;
+          const bx = Math.round(HEART.x + (e.x - HEART.x) * frac);
+          const by = Math.round(HEART.y + (e.y - HEART.y) * frac);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(bx - 1, by - 1, 3, 3);
+        }
+      }
+      this.drawBossSprite(ctx, e, time);
     }
 
-    // Batch 4b: Ghost (crisp 7x7 pixel sprite: translucent in upper half, solid + flash below 50%)
+    // Pass 3: Floating Ghosts rendered on top so they visibly glide above walls
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       if (e.type !== 'ghost') continue;
-      this.drawGhostSprite(ctx, e);
+      drawEnemySprite(ctx, e, time);
     }
 
-    // Batch 5: Elemental Status Overlays (Poison mist, Burning flame, Corroded, Oiled, Stun)
+    // Pass 4: Crisp Elemental Status Overlays (Frost Ice-Rim, Poison mist, Burning flame, Corroded, Oiled, Stun, Chrono Boost)
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
+      if (e.dying) continue;
       const isBurning = e.burnTimer > 0 || e.burnPermanent;
       if (
         !isBurning &&
         !e.isOiled &&
         !e.corroded &&
         e.poisonTimer <= 0 &&
+        e.chillTimer <= 0 &&
         e.stunTimer <= 0 &&
-        e.acidFlash <= 0
+        e.acidFlash <= 0 &&
+        e.speedBoostTimer <= 0
       ) {
         continue;
       }
 
       const px = Math.round(e.x);
       const py = Math.round(e.y - (e.jumpHeight || 0));
-      const half = Math.ceil(e.size * 0.5);
+      const half = e.isBoss ? 15 : Math.max(5, Math.ceil(e.size * 0.5) + 2);
       const topOff = half + 1;
 
-      // Subtle purple contagion mist around poisoned enemies
+      // Subtle cool ice-blue shimmer & corner crystal brackets on chilled enemies
+      if (e.chillTimer > 0) {
+        ctx.fillStyle = 'rgba(125, 216, 245, 0.22)';
+        ctx.fillRect(px - half, py - half, half * 2, half * 2);
+        ctx.fillStyle = '#e6fbff';
+        ctx.fillRect(px - half, py - half, 3, 1);
+        ctx.fillRect(px - half, py - half, 1, 3);
+        ctx.fillRect(px + half - 3, py - half, 3, 1);
+        ctx.fillRect(px + half - 1, py - half, 1, 3);
+        ctx.fillRect(px - half, py + half - 1, 3, 1);
+        ctx.fillRect(px + half - 3, py + half - 1, 3, 1);
+      }
+
+      // Chrono speed-boost golden chevrons
+      if (e.speedBoostTimer > 0) {
+        const flick = Math.floor(time * 16 + e.driftPhase) & 1;
+        ctx.fillStyle = flick ? '#fff08a' : '#f2d06b';
+        ctx.fillRect(px - half - 2, py - 2, 2, 4);
+        ctx.fillRect(px + half, py - 2, 2, 4);
+      }
+
+      // Subtle purple contagion dots around poisoned enemies (never obscures sprite!)
       if (e.poisonTimer > 0) {
         const drift = Math.floor(time * 8 + e.driftPhase) & 1;
-        ctx.fillStyle = 'rgba(176, 76, 240, 0.32)';
-        ctx.fillRect(px - half - 2, py - half - 2, e.size + 4, e.size + 4);
         ctx.fillStyle = '#d48cff';
-        ctx.fillRect(px - half - 2 + drift, py - half - 1, 2, 2);
-        ctx.fillRect(px + half - drift, py + half - 1, 2, 2);
+        ctx.fillRect(px - half - 1 + drift, py - half, 2, 2);
+        ctx.fillRect(px + half - 1 - drift, py + half - 2, 2, 2);
       }
 
       if (isBurning) {
@@ -688,8 +917,8 @@ export class Renderer {
       }
 
       if (e.isOiled && !isBurning) {
-        ctx.fillStyle = '#5e4026';
-        ctx.fillRect(px - 1, py - 1, 2, 2);
+        ctx.fillStyle = '#3b2b1d';
+        ctx.fillRect(px - half, py + half - 1, 3, 2);
       }
 
       if (e.stunTimer > 0) {
@@ -700,47 +929,26 @@ export class Renderer {
     }
   }
 
-  drawBossSprite(ctx, e) {
-    const px = Math.round(e.x);
-    const py = Math.round(e.y);
-    const sprite = BOSS_SPRITES[e.bossId] || BOSS_SPRITES.koloss;
-    const cell = sprite.cell;
-    const rows = sprite.pixels.length;
-    const cols = sprite.pixels[0].length;
-    const w = cols * cell;
-    const h = rows * cell;
-    const startX = Math.round(px - w * 0.5);
-    const startY = Math.round(py - h * 0.5);
-    const flash = e.hitFlash > 0 || e.materializeFlash > 0;
-    const palette = flash ? sprite.flash : sprite.palette;
-
-    ctx.save();
-    if (e.isPhased) {
-      ctx.globalAlpha = 0.36;
+  drawBossSprite(ctx, e, time = 0) {
+    const info = drawBossSpriteCached(ctx, e, time);
+    if (!e.dying && info) {
+      this.drawUnitHpBar(
+        ctx,
+        Math.round(e.x),
+        info.startY - 6,
+        Math.max(26, info.w + 4),
+        4,
+        e.hp / Math.max(1, e.maxHp),
+        info.barColor
+      );
     }
-
-    if (e.materializeFlash > 0) {
-      ctx.fillStyle = `rgba(186, 230, 253, ${(e.materializeFlash * 0.55).toFixed(2)})`;
-      ctx.fillRect(startX - 3, startY - 3, w + 6, h + 6);
-    }
-
-    for (let r = 0; r < rows; r++) {
-      const row = sprite.pixels[r];
-      for (let c = 0; c < cols; c++) {
-        const ch = row[c];
-        if (ch === ' ') continue;
-        ctx.fillStyle = palette[ch];
-        ctx.fillRect(startX + c * cell, startY + r * cell, cell, cell);
-      }
-    }
-    ctx.restore();
-
-    this.drawUnitHpBar(ctx, px, startY - 6, Math.max(22, w + 8), 4, e.hp / e.maxHp, sprite.barColor);
   }
 
-  drawRulerPreview(ctx, state, line, isBlindBuild) {
+  drawRulerPreview(ctx, state, line, isBlindBuild, isCorrectionMode = false) {
     if (isBlindBuild) return;
-    const activeDef = WALL_TYPES[state.run.selectedWallType] || WALL_TYPES.standard;
+    const activeDef = isCorrectionMode
+      ? WALL_TYPES.standard
+      : WALL_TYPES[state.run.selectedWallType] || WALL_TYPES.standard;
     ctx.save();
     ctx.setLineDash([5, 4]);
     ctx.lineWidth = Math.max(2, state.getBrushDiameter() * 1.4);
@@ -828,9 +1036,67 @@ export class Renderer {
       }
     }
 
+    // Visual acid fracture crack if Katalysator broke Schild-Träger's element shield!
+    if (e.shieldBroken) {
+      ctx.fillStyle = '#66eb4e';
+      ctx.fillRect(px, startY + 1, 1, 3);
+      ctx.fillRect(px - 1, startY + 4, 2, 2);
+      ctx.fillRect(px, startY + 6, 1, 2);
+    }
+
     if (e.hp < e.maxHp) {
       this.drawUnitHpBar(ctx, px, startY - 5, 12, 3, e.hp / e.maxHp, '#60a5fa');
     }
+  }
+
+  drawPixelSpriteEnemy(ctx, e, pixels, palette, barColor) {
+    const px = Math.round(e.x);
+    const py = Math.round(e.y - (e.jumpHeight || 0));
+    const h = pixels.length;
+    const w = pixels[0].length;
+    const startX = px - Math.floor(w * 0.5);
+    const startY = py - Math.floor(h * 0.5);
+
+    for (let r = 0; r < h; r++) {
+      const row = pixels[r];
+      for (let c = 0; c < w; c++) {
+        const ch = row[c];
+        if (ch === ' ') continue;
+        ctx.fillStyle = palette[ch];
+        ctx.fillRect(startX + c, startY + r, 1, 1);
+      }
+    }
+
+    if (e.hp < e.maxHp) {
+      this.drawUnitHpBar(ctx, px, startY - 5, 11, 3, e.hp / e.maxHp, barColor);
+    }
+  }
+
+  drawHealRings(ctx, rings) {
+    if (!rings || rings.length === 0) return;
+    ctx.save();
+    for (let i = 0; i < rings.length; i++) {
+      const ring = rings[i];
+      const progress = 1 - ring.life / ring.maxLife;
+      const r = Math.max(4, Math.round(ring.maxRadius * (0.25 + progress * 0.75)));
+      const px = Math.round(ring.x);
+      const py = Math.round(ring.y);
+      ctx.globalAlpha = Math.max(0, (1 - progress) * 0.85);
+      ctx.fillStyle = ring.color || '#4ade80';
+
+      // Crisp octagonal / square stepped retro pixel ring (no blurry vector strokes)
+      const cut = Math.max(2, Math.round(r * 0.3));
+      ctx.fillRect(px - r + cut, py - r, (r - cut) * 2, 2);
+      ctx.fillRect(px - r + cut, py + r - 2, (r - cut) * 2, 2);
+      ctx.fillRect(px - r, py - r + cut, 2, (r - cut) * 2);
+      ctx.fillRect(px + r - 2, py - r + cut, 2, (r - cut) * 2);
+      // Corner connector pixels
+      ctx.fillRect(px - r + 1, py - r + 1, cut, 2);
+      ctx.fillRect(px + r - cut - 1, py - r + 1, cut, 2);
+      ctx.fillRect(px - r + 1, py + r - 3, cut, 2);
+      ctx.fillRect(px + r - cut - 1, py + r - 3, cut, 2);
+    }
+    ctx.restore();
   }
 
   drawGhostSprite(ctx, e) {
@@ -906,20 +1172,25 @@ export class Renderer {
       const py = Math.round(ex.y);
       const alpha = Math.max(0, 1 - progress);
       const isAcid = ex.style === 'acid';
+      const isSteam = ex.style === 'steam';
 
       ctx.save();
       ctx.globalAlpha = alpha * 0.85;
-      ctx.fillStyle = isAcid
-        ? progress < 0.35
-          ? '#d6ff82'
-          : '#56e835'
-        : progress < 0.35
-          ? '#fff07c'
-          : '#ff6a00';
+      ctx.fillStyle = isSteam
+        ? progress < 0.4
+          ? '#ffffff'
+          : '#9be7ff'
+        : isAcid
+          ? progress < 0.35
+            ? '#d6ff82'
+            : '#56e835'
+          : progress < 0.35
+            ? '#fff07c'
+            : '#ff6a00';
       const inner = Math.max(4, Math.round(r * (1 - progress * 0.5)));
       ctx.fillRect(px - inner, py - inner, inner * 2, inner * 2);
 
-      ctx.fillStyle = isAcid ? '#ff7b1c' : '#e02400';
+      ctx.fillStyle = isSteam ? '#4ea8c9' : isAcid ? '#ff7b1c' : '#e02400';
       const t = 3;
       ctx.fillRect(px - r, py - r, r * 2, t);
       ctx.fillRect(px - r, py + r - t, r * 2, t);
@@ -977,6 +1248,11 @@ export class Renderer {
 
     const boltTick = Math.floor(time * 13);
     const oilWavePhase = time * 2.1;
+    const iceSweepCycle = time % 2.8;
+    const iceSweepActive = iceSweepCycle < 0.72;
+    const iceSweepDiag = iceSweepActive
+      ? -12 + (iceSweepCycle / 0.72) * (cols + rows + 24)
+      : -999;
     const lightningCells = [];
 
     ctx.save();
@@ -1049,6 +1325,145 @@ export class Renderer {
             const lift = Math.floor(phase * 3.5);
             ctx.fillStyle = phase < 0.45 ? '#df9eff' : '#f5dbff';
             ctx.fillRect(wx + (seed & 1) + 1, wy + 1 - lift, phase < 0.45 ? 2 : 1, phase < 0.45 ? 2 : 1);
+          }
+        } else if (st === SURFACE_IDS.ICE) {
+          // Polished crystal-ice block: crisp outer ice-blue frame, bright top/left highlight,
+          // coherent diagonal reflection stripes & periodic sweeping specular sheen (zero random dots!)
+          const iceTop = cy > 0 && surf[idx - cols] === SURFACE_IDS.ICE;
+          const iceBot = cy < rows - 1 && surf[idx + cols] === SURFACE_IDS.ICE;
+          const iceLeft = cx > 0 && surf[idx - 1] === SURFACE_IDS.ICE;
+          const iceRight = cx < cols - 1 && surf[idx + 1] === SURFACE_IDS.ICE;
+
+          // Subtle cooler inner gradient band for glassy depth
+          if (iceTop && !iceBot) {
+            ctx.fillStyle = '#4eb4d9';
+            ctx.fillRect(wx, wy + cs - 2, cs, 1);
+          }
+
+          // Coherent diagonal ice reflection stripes aligned cleanly across neighboring cells
+          const diag = cx + cy;
+          const band = diag % 6;
+          if (band === 0) {
+            ctx.fillStyle = '#e6fbff';
+            ctx.fillRect(wx + 2, wy, 2, 1);
+            ctx.fillRect(wx + 1, wy + 1, 2, 1);
+            ctx.fillRect(wx, wy + 2, 2, 1);
+          } else if (band === 1) {
+            ctx.fillStyle = '#c4f3ff';
+            ctx.fillRect(wx, wy, 2, 1);
+            ctx.fillRect(wx, wy + 1, 1, 1);
+          }
+
+          // Periodic diagonal light sheen gliding cleanly across the ice every ~2.8s
+          if (iceSweepActive) {
+            const delta = Math.abs(diag - iceSweepDiag);
+            if (delta < 1.8) {
+              ctx.fillStyle = delta < 0.85 ? '#ffffff' : '#e6fbff';
+              ctx.fillRect(wx, wy, cs, cs);
+            }
+          }
+
+          // Crisp icy top/left specular rim + darker cool ice-blue outer crystal border
+          if (!iceTop) {
+            ctx.fillStyle = '#25769c';
+            ctx.fillRect(wx, wy, cs, 1);
+            ctx.fillStyle = '#e6fbff';
+            ctx.fillRect(wx, wy + 1, cs, 1);
+          }
+          if (!iceLeft) {
+            ctx.fillStyle = '#25769c';
+            ctx.fillRect(wx, wy, 1, cs);
+            ctx.fillStyle = '#d4f7ff';
+            ctx.fillRect(wx + 1, wy + (iceTop ? 0 : 1), 1, cs - (iceTop ? 0 : 1));
+          }
+          if (!iceBot) {
+            ctx.fillStyle = '#1f6485';
+            ctx.fillRect(wx, wy + cs - 1, cs, 1);
+          }
+          if (!iceRight) {
+            ctx.fillStyle = '#1f6485';
+            ctx.fillRect(wx + cs - 1, wy, 1, cs);
+          }
+        } else if (st === SURFACE_IDS.GRAVITY) {
+          // Black-Hole Gravity: crisp Neon-Rosé/Magenta Event Horizon border around #0d0a14 core
+          // + continuous accelerating inward suction streaks across the entire pull radius!
+          const gTop = cy > 0 && surf[idx - cols] === SURFACE_IDS.GRAVITY;
+          const gBot = cy < rows - 1 && surf[idx + cols] === SURFACE_IDS.GRAVITY;
+          const gLeft = cx > 0 && surf[idx - 1] === SURFACE_IDS.GRAVITY;
+          const gRight = cx < cols - 1 && surf[idx + 1] === SURFACE_IDS.GRAVITY;
+
+          // Crisp Event Horizon neon-magenta rim strictly on exposed edges
+          if (!gTop) {
+            ctx.fillStyle = '#e03c8a';
+            ctx.fillRect(wx, wy - 1, cs, 1);
+            ctx.fillStyle = '#ff7eb6';
+            ctx.fillRect(wx, wy, cs, 1);
+          }
+          if (!gBot) {
+            ctx.fillStyle = '#e03c8a';
+            ctx.fillRect(wx, wy + cs, cs, 1);
+            ctx.fillStyle = '#ff7eb6';
+            ctx.fillRect(wx, wy + cs - 1, cs, 1);
+          }
+          if (!gLeft) {
+            ctx.fillStyle = '#e03c8a';
+            ctx.fillRect(wx - 1, wy, 1, cs);
+            ctx.fillStyle = '#ff7eb6';
+            ctx.fillRect(wx, wy, 1, cs);
+          }
+          if (!gRight) {
+            ctx.fillStyle = '#e03c8a';
+            ctx.fillRect(wx + cs, wy, 1, cs);
+            ctx.fillStyle = '#ff7eb6';
+            ctx.fillRect(wx + cs - 1, wy, 1, cs);
+          }
+
+          // Outward normal for exposed border cells -> spawn inward-accelerating suction streaks!
+          let nx = 0;
+          let ny = 0;
+          if (!gTop) ny -= 1;
+          if (!gBot) ny += 1;
+          if (!gLeft) nx -= 1;
+          if (!gRight) nx += 1;
+
+          if (nx !== 0 || ny !== 0) {
+            const nLen = Math.hypot(nx, ny);
+            const dirX = nx / nLen;
+            const dirY = ny / nLen;
+            const seed = ((cx * 73 + cy * 131) ^ (cx * 29)) & 255;
+
+            // Subtle inward-contracting dithered field pulse showing the suction corridor
+            if ((seed & 3) === 0) {
+              const fieldP = (time * 0.9 + (seed & 15) * 0.0625) % 1;
+              const fieldDist = Math.round(4 + (1 - fieldP) * 34);
+              ctx.fillStyle = 'rgba(224, 60, 138, 0.28)';
+              ctx.fillRect(
+                Math.round(wx + 2 + dirX * fieldDist),
+                Math.round(wy + 2 + dirY * fieldDist),
+                2,
+                2
+              );
+            }
+
+            // Continuous accelerating suction streaks (2–3 px magenta / pink / white) whipping into core!
+            if (seed % 3 === 0) {
+              const speed = 1.45 + ((seed >> 2) & 3) * 0.22;
+              const phase = (time * speed + (seed % 37) * 0.027) % 1;
+              // Quadratic ease-in toward the core: starts near outer pull radius (~42 px), accelerates in!
+              const distFromCore = (1 - phase * phase) * (24 + (seed % 20));
+              if (distFromCore > 2.2) {
+                const px = Math.round(wx + 2 + dirX * distFromCore);
+                const py = Math.round(wy + 2 + dirY * distFromCore);
+                const streakLen = phase > 0.55 ? 3 : 2;
+                ctx.fillStyle =
+                  phase > 0.78 ? '#ffffff' : phase > 0.4 ? '#ff7eb6' : '#e03c8a';
+                if (Math.abs(dirX) >= Math.abs(dirY)) {
+                  ctx.fillRect(px - (dirX > 0 ? streakLen - 1 : 0), py, streakLen, 1);
+                } else {
+                  ctx.fillRect(px, py - (dirY > 0 ? streakLen - 1 : 0), 1, streakLen);
+                }
+              }
+            }
           }
         }
       }
@@ -1335,10 +1750,90 @@ export class Renderer {
   }
 
   /**
+   * Boss "Der Radierer": crisp pixelated sweeping fan arcs visualizing the exact erase cone!
+   */
+  drawEraseCones(ctx, eraseCones) {
+    if (!eraseCones || eraseCones.length === 0) return;
+    ctx.save();
+    for (let i = 0; i < eraseCones.length; i++) {
+      const c = eraseCones[i];
+      const prog = 1 - Math.max(0, c.life / c.maxLife);
+      const alpha = Math.max(0, 1 - prog * 0.9);
+      const leadR = Math.max(8, c.maxRange * (0.28 + prog * 0.78));
+      const aStart = c.angle - c.halfAngle;
+      const aEnd = c.angle + c.halfAngle;
+
+      // Subtle dashed pixel wedge boundary rays
+      ctx.globalAlpha = alpha * 0.55;
+      const ex1 = c.originX + Math.cos(aStart) * leadR;
+      const ey1 = c.originY + Math.sin(aStart) * leadR;
+      const ex2 = c.originX + Math.cos(aEnd) * leadR;
+      const ey2 = c.originY + Math.sin(aEnd) * leadR;
+      this.drawPixelLine(ctx, c.originX, c.originY, ex1, ey1, '#f5a6ba', 1);
+      this.drawPixelLine(ctx, c.originX, c.originY, ex2, ey2, '#f5a6ba', 1);
+
+      // 3 staggered crisp sweeping pixel fan arcs across the cone
+      const bands = [
+        { r: leadR, color: '#ffffff', size: 3, a: alpha },
+        { r: leadR * 0.78, color: '#f5a6ba', size: 2, a: alpha * 0.85 },
+        { r: leadR * 0.56, color: '#d96c88', size: 2, a: alpha * 0.65 },
+      ];
+      for (let b = 0; b < bands.length; b++) {
+        const band = bands[b];
+        if (band.r < 6) continue;
+        ctx.globalAlpha = band.a;
+        ctx.fillStyle = band.color;
+        const steps = Math.max(8, Math.round((band.r * c.halfAngle * 2) / 3.5));
+        for (let s = 0; s <= steps; s++) {
+          const ang = aStart + (aEnd - aStart) * (s / steps);
+          const px = Math.round(c.originX + Math.cos(ang) * band.r);
+          const py = Math.round(c.originY + Math.sin(ang) * band.r);
+          ctx.fillRect(px - 1, py - 1, band.size, band.size);
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  /**
+   * Compact rising Retro-LCD pixel micro-popups for major reactions (Thermoschock, Inferno, Crack, etc.).
+   */
+  drawFloatingPopups(ctx, popups) {
+    if (!popups || popups.length === 0) return;
+    ctx.save();
+    ctx.font = 'bold 7px "Press Start 2P", "DotGothic16", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (let i = 0; i < popups.length; i++) {
+      const p = popups[i];
+      const alpha = Math.min(1, Math.max(0, (p.life / p.maxLife) * 1.45));
+      const label = t(p.textKey);
+      const px = Math.round(p.x);
+      const py = Math.round(p.y);
+
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = '#162014';
+      ctx.fillText(label, px - 1, py);
+      ctx.fillText(label, px + 1, py);
+      ctx.fillText(label, px, py - 1);
+      ctx.fillText(label, px, py + 1);
+      ctx.fillText(label, px + 1, py + 1);
+
+      ctx.fillStyle = p.color || '#ffffff';
+      ctx.fillText(label, px, py);
+    }
+
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  /**
    * High-contrast crisp square vertical LCD "Strichkraft" bar on the right edge
    * with 25% / 50% / 75% scale ticks and a mini pixel element icon on top.
    */
-  drawInkBar(ctx, state) {
+  drawInkBar(ctx, state, isCorrectionMode = false) {
     const barW = 14;
     const barH = 166;
     const shake =
@@ -1348,11 +1843,16 @@ export class Renderer {
     const x = WORLD.width - barW - 10 + shake;
     const y = 215;
 
-    const activeKey = state.run.selectedWallType || 'standard';
+    const activeKey = isCorrectionMode ? 'standard' : state.run.selectedWallType || 'standard';
     const activeDef = WALL_TYPES[activeKey] || WALL_TYPES.standard;
-    const ratio = Math.max(0, Math.min(1, state.currentInk / Math.max(1, state.maxInk)));
+    const curVal = isCorrectionMode ? state.run.waveCorrectionInk : state.currentInk;
+    const maxVal = isCorrectionMode ? state.run.waveCorrectionMaxInk : state.maxInk;
+    const ratio = Math.max(0, Math.min(1, curVal / Math.max(1, maxVal)));
 
     ctx.save();
+    if (this.isDrawingFade) {
+      ctx.globalAlpha = 0.24;
+    }
 
     // Mini Pixel Icon Badge sitting directly above the vertical Ink Bar
     this.drawInkElementIcon(ctx, x, y - 18, barW, activeKey);
@@ -1372,7 +1872,7 @@ export class Renderer {
     const fillH = Math.round(innerMaxH * ratio);
 
     if (fillH > 0) {
-      ctx.fillStyle = activeDef.barColor || '#c4d4b2';
+      ctx.fillStyle = isCorrectionMode ? '#f2c94c' : activeDef.barColor || '#c4d4b2';
       ctx.fillRect(x + pad, y + pad + (innerMaxH - fillH), innerW, fillH);
     }
 
@@ -1384,6 +1884,12 @@ export class Renderer {
       ctx.fillRect(x + pad, tickY, tickW, 1);
       // Outer left notch tick for classic handheld gauge detail
       ctx.fillRect(x - 2, tickY, 2, 1);
+    }
+
+    if (isCorrectionMode && this.inkEmptyAlertTimer <= 0) {
+      ctx.strokeStyle = ratio > 0 ? '#f2c94c' : '#6c7a5f';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - 1, y - 1, barW + 2, barH + 2);
     }
 
     if (this.inkEmptyAlertTimer > 0) {
@@ -1399,78 +1905,7 @@ export class Renderer {
    * Draws a crisp 14x14 retro pixel icon above the ink bar representing the active stroke.
    */
   drawInkElementIcon(ctx, x, y, size, typeKey) {
-    // Hard offset shadow + crisp LCD box
-    ctx.fillStyle = 'rgba(22, 32, 20, 0.35)';
-    ctx.fillRect(x + 2, y + 2, size, size);
-    ctx.fillStyle = '#162014';
-    ctx.fillRect(x, y, size, size);
-    ctx.fillStyle = '#a8b896';
-    ctx.fillRect(x + 2, y + 2, size - 4, size - 4);
-
-    if (typeKey === 'standard') {
-      // Mini pixel brick wall
-      ctx.fillStyle = '#384830';
-      ctx.fillRect(x + 3, y + 3, 4, 3);
-      ctx.fillRect(x + 8, y + 3, 3, 3);
-      ctx.fillRect(x + 3, y + 7, 2, 4);
-      ctx.fillRect(x + 6, y + 7, 5, 4);
-    } else if (typeKey === 'oil') {
-      // Glossy dark droplet
-      ctx.fillStyle = '#2b2016';
-      ctx.fillRect(x + 6, y + 3, 2, 2);
-      ctx.fillRect(x + 5, y + 5, 4, 2);
-      ctx.fillRect(x + 4, y + 7, 6, 3);
-      ctx.fillRect(x + 5, y + 10, 4, 1);
-      ctx.fillStyle = '#8a6644';
-      ctx.fillRect(x + 5, y + 7, 1, 2);
-    } else if (typeKey === 'fire') {
-      // Crisp pixel flame
-      ctx.fillStyle = '#e04810';
-      ctx.fillRect(x + 6, y + 3, 2, 2);
-      ctx.fillRect(x + 5, y + 5, 4, 2);
-      ctx.fillRect(x + 4, y + 7, 6, 4);
-      ctx.fillStyle = '#ffeb57';
-      ctx.fillRect(x + 6, y + 7, 2, 3);
-    } else if (typeKey === 'acid') {
-      // Toxic green acid drop + bubble
-      ctx.fillStyle = '#2e8f1f';
-      ctx.fillRect(x + 6, y + 3, 2, 2);
-      ctx.fillRect(x + 4, y + 5, 6, 5);
-      ctx.fillStyle = '#82ff59';
-      ctx.fillRect(x + 5, y + 6, 2, 2);
-      ctx.fillRect(x + 8, y + 8, 1, 1);
-    } else if (typeKey === 'poison') {
-      // Purple poison bubbles
-      ctx.fillStyle = '#7c24ad';
-      ctx.fillRect(x + 4, y + 6, 5, 5);
-      ctx.fillRect(x + 8, y + 3, 3, 3);
-      ctx.fillStyle = '#df9eff';
-      ctx.fillRect(x + 5, y + 7, 2, 2);
-      ctx.fillRect(x + 9, y + 4, 1, 1);
-    } else if (typeKey === 'lightning') {
-      // Sharp zig-zag lightning bolt
-      ctx.fillStyle = '#1d7e9e';
-      ctx.fillRect(x + 6, y + 3, 4, 2);
-      ctx.fillRect(x + 4, y + 5, 6, 2);
-      ctx.fillRect(x + 6, y + 7, 4, 2);
-      ctx.fillRect(x + 5, y + 9, 3, 2);
-      ctx.fillStyle = '#fff066';
-      ctx.fillRect(x + 7, y + 3, 2, 2);
-      ctx.fillRect(x + 5, y + 5, 4, 2);
-      ctx.fillRect(x + 7, y + 7, 2, 2);
-      ctx.fillRect(x + 6, y + 9, 1, 2);
-    } else if (typeKey === 'steel') {
-      // Riveted silver steel plate
-      ctx.fillStyle = '#7c8c99';
-      ctx.fillRect(x + 3, y + 3, 8, 8);
-      ctx.fillStyle = '#d8e4ee';
-      ctx.fillRect(x + 4, y + 4, 6, 6);
-      ctx.fillStyle = '#162014';
-      ctx.fillRect(x + 4, y + 4, 1, 1);
-      ctx.fillRect(x + 9, y + 4, 1, 1);
-      ctx.fillRect(x + 4, y + 9, 1, 1);
-      ctx.fillRect(x + 9, y + 9, 1, 1);
-    }
+    drawStrokePixelSymbol(ctx, x, y, size, typeKey, true);
   }
 
   roundRect(ctx, x, y, w, h, r) {

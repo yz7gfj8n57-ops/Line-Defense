@@ -94,22 +94,33 @@ export class Grid {
     this.cellSize = WORLD.cellSize;
     this.totalCells = this.cols * this.rows;
 
-    // Layer 1: Solid walls ('standard', 'acid', 'poison', 'steel')
+    // Layer 1: Solid walls ('standard', 'steel')
     this.wallHp = new Float32Array(this.totalCells);
     this.wallMaxHp = new Float32Array(this.totalCells);
     this.wallType = new Uint8Array(this.totalCells);
     this.wallCellCount = 0;
-    this.poisonCellCount = 0;
 
     // Static Electro-Fence charge on Steel wall cells (seconds remaining)
     this.steelCharged = new Float32Array(this.totalCells);
     this.chargedSteelCells = [];
 
-    // Layer 2: Walkable floor surfaces / hazards ('oil', 'fire', 'burning_oil', 'acid_puddle', 'lightning')
+    // Synergy Glüh-Barriere (Stahl + Feuer): red-hot glowing Steel wall cells (seconds remaining)
+    this.steelHeated = new Float32Array(this.totalCells);
+    this.heatedSteelCells = [];
+
+    // Layer 2: Walkable floor surfaces / hazards ('oil', 'fire', 'burning_oil', 'acid_puddle', 'lightning', 'ice', 'gravity')
     this.surfaceType = new Uint8Array(this.totalCells);
     this.surfaceHp = new Float32Array(this.totalCells);
     this.surfaceMaxHp = new Float32Array(this.totalCells);
     this.surfaceCellCount = 0;
+
+    // Cached Gravity field cells for fast O(active) lateral attraction & Hochspannungs-Pol queries
+    this.gravityCells = [];
+    this.gravityDirty = true;
+    this.gravityCellCount = 0;
+
+    // Per-wave destroyed solid wall counter (used by Schrott-Verwerter card)
+    this.destroyedWallCount = 0;
 
     // Active timed hazards (BURNING_OIL, ACID_PUDDLE) for O(active) per-frame updates
     this.timedCells = [];
@@ -164,11 +175,27 @@ export class Grid {
     return this.wallCellCount > 0;
   }
 
+  /**
+   * Returns true if at least one destructible (non-steel) solid wall cell exists
+   * for the "Mauer-Erbe" wave event (indestructible Steel walls are never inherited!).
+   */
+  hasInheritableWalls() {
+    if (this.wallCellCount <= 0) return false;
+    const steelId = WALL_TYPES.steel.id;
+    for (let i = 0; i < this.totalCells; i++) {
+      if (this.wallHp[i] > 0 && this.wallType[i] !== steelId) return true;
+    }
+    return false;
+  }
+
   clearSurfacesOnly() {
     this.surfaceType.fill(0);
     this.surfaceHp.fill(0);
     this.surfaceMaxHp.fill(0);
     this.surfaceCellCount = 0;
+    this.gravityCells.length = 0;
+    this.gravityCellCount = 0;
+    this.gravityDirty = true;
 
     this.timedCells.length = 0;
     this.timedMask.fill(0);
@@ -179,24 +206,40 @@ export class Grid {
 
     this.steelCharged.fill(0);
     this.chargedSteelCells.length = 0;
+    this.steelHeated.fill(0);
+    this.heatedSteelCells.length = 0;
 
     this.flowDirty = true;
     this.wallVisualDirty = true;
     this.surfaceVisualDirty = true;
   }
 
+  /**
+   * Captures only destructible solid walls for "Mauer-Erbe" (indestructible Steel walls
+   * are intentionally stripped so 2x Steel can never seal the arena left-to-right!).
+   */
   captureWallSnapshot() {
-    return {
-      wallHp: new Float32Array(this.wallHp),
-      wallMaxHp: new Float32Array(this.wallMaxHp),
-      wallType: new Uint8Array(this.wallType),
-      wallCellCount: this.wallCellCount,
-      poisonCellCount: this.poisonCellCount,
-    };
+    const wallHp = new Float32Array(this.totalCells);
+    const wallMaxHp = new Float32Array(this.totalCells);
+    const wallType = new Uint8Array(this.totalCells);
+    const steelId = WALL_TYPES.steel.id;
+    let wallCellCount = 0;
+
+    for (let i = 0; i < this.totalCells; i++) {
+      if (this.wallHp[i] > 0 && this.wallType[i] !== steelId) {
+        wallHp[i] = this.wallHp[i];
+        wallMaxHp[i] = this.wallMaxHp[i];
+        wallType[i] = this.wallType[i];
+        wallCellCount++;
+      }
+    }
+
+    if (wallCellCount === 0) return null;
+    return { wallHp, wallMaxHp, wallType, wallCellCount };
   }
 
   restoreWallSnapshot(snap) {
-    if (!snap) {
+    if (!snap || !snap.wallCellCount) {
       this.clearWalls();
       return;
     }
@@ -204,8 +247,39 @@ export class Grid {
     this.wallMaxHp.set(snap.wallMaxHp);
     this.wallType.set(snap.wallType);
     this.wallCellCount = snap.wallCellCount;
-    this.poisonCellCount = snap.poisonCellCount;
     this.clearSurfacesOnly();
+  }
+
+  /**
+   * Compact sparse serializer for Run Auto-Save in localStorage (Mauer-Erbe snapshot).
+   */
+  serializeWallSnapshot(snap) {
+    if (!snap || !snap.wallCellCount) return null;
+    const entries = [];
+    for (let i = 0; i < snap.wallHp.length; i++) {
+      if (snap.wallHp[i] > 0) {
+        entries.push([i, Math.round(snap.wallHp[i] * 10) / 10, Math.round(snap.wallMaxHp[i] * 10) / 10, snap.wallType[i]]);
+      }
+    }
+    return entries.length > 0 ? entries : null;
+  }
+
+  deserializeWallSnapshot(entries) {
+    if (!Array.isArray(entries) || entries.length === 0) return null;
+    const wallHp = new Float32Array(this.totalCells);
+    const wallMaxHp = new Float32Array(this.totalCells);
+    const wallType = new Uint8Array(this.totalCells);
+    let wallCellCount = 0;
+    for (let k = 0; k < entries.length; k++) {
+      const [idx, hp, maxHp, type] = entries[k];
+      if (idx >= 0 && idx < this.totalCells && hp > 0 && type !== WALL_TYPES.steel.id) {
+        wallHp[idx] = hp;
+        wallMaxHp[idx] = maxHp || hp;
+        wallType[idx] = type || WALL_TYPES.standard.id;
+        wallCellCount++;
+      }
+    }
+    return wallCellCount > 0 ? { wallHp, wallMaxHp, wallType, wallCellCount } : null;
   }
 
   idx(cx, cy) {
@@ -231,14 +305,8 @@ export class Grid {
   }
 
   setWallCell(index, hp, typeId) {
-    const prevType = this.wallType[index];
     if (this.wallHp[index] <= 0) {
       this.wallCellCount++;
-    } else if (prevType === WALL_TYPES.poison.id && typeId !== WALL_TYPES.poison.id) {
-      this.poisonCellCount = Math.max(0, this.poisonCellCount - 1);
-    }
-    if (typeId === WALL_TYPES.poison.id && prevType !== WALL_TYPES.poison.id) {
-      this.poisonCellCount++;
     }
     this.wallHp[index] = hp;
     this.wallMaxHp[index] = hp;
@@ -246,8 +314,16 @@ export class Grid {
   }
 
   setSurfaceCell(index, surfaceId, hp, trackTimed = false) {
-    if (this.surfaceType[index] === SURFACE_IDS.NONE) {
+    const prev = this.surfaceType[index];
+    if (prev === SURFACE_IDS.NONE) {
       this.surfaceCellCount++;
+    }
+    if (prev === SURFACE_IDS.GRAVITY && surfaceId !== SURFACE_IDS.GRAVITY) {
+      this.gravityCellCount = Math.max(0, this.gravityCellCount - 1);
+      this.gravityDirty = true;
+    } else if (prev !== SURFACE_IDS.GRAVITY && surfaceId === SURFACE_IDS.GRAVITY) {
+      this.gravityCellCount++;
+      this.gravityDirty = true;
     }
     this.surfaceType[index] = surfaceId;
     this.surfaceHp[index] = hp;
@@ -260,7 +336,12 @@ export class Grid {
   }
 
   clearSurfaceCell(index) {
-    if (this.surfaceType[index] === SURFACE_IDS.NONE) return;
+    const prev = this.surfaceType[index];
+    if (prev === SURFACE_IDS.NONE) return;
+    if (prev === SURFACE_IDS.GRAVITY) {
+      this.gravityCellCount = Math.max(0, this.gravityCellCount - 1);
+      this.gravityDirty = true;
+    }
     this.surfaceType[index] = SURFACE_IDS.NONE;
     this.surfaceHp[index] = 0;
     this.surfaceMaxHp[index] = 0;
@@ -268,20 +349,97 @@ export class Grid {
     this.surfaceVisualDirty = true;
   }
 
+  resetWaveStats() {
+    this.destroyedWallCount = 0;
+  }
+
+  syncGravityCells() {
+    if (!this.gravityDirty) return;
+    this.gravityCells.length = 0;
+    if (this.gravityCellCount > 0) {
+      const cols = this.cols;
+      const cs = this.cellSize;
+      const surf = this.surfaceType;
+      for (let i = 0; i < this.totalCells; i++) {
+        if (surf[i] === SURFACE_IDS.GRAVITY) {
+          const cx = i % cols;
+          const cy = (i - cx) / cols;
+          this.gravityCells.push({
+            idx: i,
+            cx,
+            cy,
+            x: (cx + 0.5) * cs,
+            y: (cy + 0.5) * cs,
+          });
+        }
+      }
+      this.gravityCellCount = this.gravityCells.length;
+    }
+    this.gravityDirty = false;
+  }
+
+  /**
+   * Finds the closest Gravity line cell within `maxRadius` px of (wx, wy).
+   * Returns { dx, dy, dist, cx, cy, idx } or null.
+   */
+  findGravityPull(wx, wy, maxRadius) {
+    if (this.gravityCellCount <= 0) return null;
+    this.syncGravityCells();
+    const list = this.gravityCells;
+    const n = list.length;
+    if (n === 0) return null;
+
+    const maxSq = maxRadius * maxRadius;
+    const stride = n > 120 ? 2 : 1;
+    let bestSq = maxSq + 1;
+    let best = null;
+
+    for (let i = 0; i < n; i += stride) {
+      const g = list[i];
+      const dx = g.x - wx;
+      const dy = g.y - wy;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestSq) {
+        bestSq = dSq;
+        best = g;
+      }
+    }
+
+    if (!best) return null;
+    const dist = Math.sqrt(bestSq);
+    return {
+      dx: best.x - wx,
+      dy: best.y - wy,
+      dist,
+      cx: best.cx,
+      cy: best.cy,
+      idx: best.idx,
+    };
+  }
+
+  hasGravityNear(wx, wy, radiusPx) {
+    return this.findGravityPull(wx, wy, radiusPx) !== null;
+  }
+
   clearWalls() {
     this.wallHp.fill(0);
     this.wallMaxHp.fill(0);
     this.wallType.fill(0);
     this.wallCellCount = 0;
-    this.poisonCellCount = 0;
 
     this.steelCharged.fill(0);
     this.chargedSteelCells.length = 0;
+    this.steelHeated.fill(0);
+    this.heatedSteelCells.length = 0;
 
     this.surfaceType.fill(0);
     this.surfaceHp.fill(0);
     this.surfaceMaxHp.fill(0);
     this.surfaceCellCount = 0;
+    this.gravityCells.length = 0;
+    this.gravityCellCount = 0;
+    this.gravityDirty = true;
+    this.destroyedWallCount = 0;
 
     this.timedCells.length = 0;
     this.timedMask.fill(0);
@@ -352,7 +510,8 @@ export class Grid {
     diameterCells = BRUSH.diameterCells,
     wallTypeKey = 'standard',
     inkDropouts = false,
-    strokeLog = null
+    strokeLog = null,
+    inkCostMult = 1
   ) {
     if (availableInk <= 0) {
       return { inkSpent: 0, cellsPainted: 0, hitNoDraw: false };
@@ -361,7 +520,7 @@ export class Grid {
     const typeDef = WALL_TYPES[wallTypeKey] || WALL_TYPES.standard;
     const isSolid = Boolean(typeDef.solid);
     const isSteel = Boolean(typeDef.indestructible);
-    const inkPerCell = typeDef.inkCostPerCell || BRUSH.inkCostPerCell;
+    const inkPerCell = (typeDef.inkCostPerCell || BRUSH.inkCostPerCell) * Math.max(0.2, inkCostMult);
     const solidHp = isSteel
       ? 99999
       : Math.max(2, Math.round(baseWallHp * (typeDef.hpMultiplier || 1)));
@@ -552,6 +711,13 @@ export class Grid {
       this.surfaceMaxHp[idx] = c.surfMaxHp;
     }
 
+    let gCount = 0;
+    for (let i = 0; i < this.totalCells; i++) {
+      if (this.surfaceType[i] === SURFACE_IDS.GRAVITY) gCount++;
+    }
+    this.gravityCellCount = gCount;
+    this.gravityDirty = true;
+
     this.flowDirty = true;
     this.wallVisualDirty = true;
     this.surfaceVisualDirty = true;
@@ -580,13 +746,11 @@ export class Grid {
     this.wallVisualDirty = true;
 
     if (this.wallHp[index] <= 0) {
-      if (typeKey === 'poison') {
-        this.poisonCellCount = Math.max(0, this.poisonCellCount - 1);
-      }
       this.wallHp[index] = 0;
       this.wallMaxHp[index] = 0;
       this.wallType[index] = 0;
       this.wallCellCount = Math.max(0, this.wallCellCount - 1);
+      this.destroyedWallCount++;
       this.flowDirty = true;
 
       return { hit: true, destroyed: true, damageDealt, type: typeKey, indestructible: false };
@@ -598,11 +762,12 @@ export class Grid {
 
   /**
    * Spawns a timed ~3s Acid Puddle around a corroded enemy's death position.
+   * Honors Boss Card Zeitlupe via `durationMult` (+25 % duration).
    */
-  spawnAcidPuddle(worldX, worldY, radiusCells = WALL_TYPES.acid.puddleRadiusCells) {
+  spawnAcidPuddle(worldX, worldY, radiusCells = WALL_TYPES.acid.puddleRadiusCells, durationMult = 1) {
     const cx0 = this.worldToCellX(worldX);
     const cy0 = this.worldToCellY(worldY);
-    const dur = WALL_TYPES.acid.puddleDuration;
+    const dur = WALL_TYPES.acid.puddleDuration * Math.max(1, durationMult);
     const r = Math.max(0, Math.ceil(radiusCells));
     const rSq = radiusCells * radiusCells + 0.35;
 
@@ -683,6 +848,78 @@ export class Grid {
     }
 
     return { cellsDestroyed, totalDamageDealt };
+  }
+
+  /**
+   * Boss "Der Radierer" (eraser): erases destructible solid walls & all walkable element lines
+   * inside a forward cone, while sparing indestructible Steel walls!
+   * Returns an array of erased world positions (capped for crisp white eraser-crumb particles).
+   */
+  eraseCone(originX, originY, dirX, dirY, rangePx = 54, halfAngleRad = 0.68) {
+    const dirLen = Math.hypot(dirX, dirY) || 1;
+    const ndx = dirX / dirLen;
+    const ndy = dirY / dirLen;
+    const cosLimit = Math.cos(halfAngleRad);
+    const rangeSq = rangePx * rangePx;
+
+    const minCx = Math.max(0, Math.floor((originX - rangePx) / this.cellSize));
+    const maxCx = Math.min(this.cols - 1, Math.ceil((originX + rangePx) / this.cellSize));
+    const minCy = Math.max(0, Math.floor((originY - rangePx) / this.cellSize));
+    const maxCy = Math.min(this.rows - 1, Math.ceil((originY + rangePx) / this.cellSize));
+
+    const steelId = WALL_TYPES.steel.id;
+    const erasedPoints = [];
+    let erasedWalls = 0;
+    let erasedSurfaces = 0;
+
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      const wy = (cy + 0.5) * this.cellSize;
+      const dy = wy - originY;
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const wx = (cx + 0.5) * this.cellSize;
+        const dx = wx - originX;
+        const dSq = dx * dx + dy * dy;
+        if (dSq > rangeSq || dSq < 4) continue;
+
+        const d = Math.sqrt(dSq);
+        const dot = (dx * ndx + dy * ndy) / d;
+        if (dot < cosLimit) continue;
+
+        const idx = cy * this.cols + cx;
+        let didErase = false;
+
+        // Erase destructible solid walls (spare indestructible Steel walls!)
+        if (this.wallHp[idx] > 0 && this.wallType[idx] !== steelId) {
+          const res = this.damageWallCell(cx, cy, 99999);
+          if (res.destroyed) {
+            erasedWalls++;
+            didErase = true;
+          }
+        }
+
+        // Erase any walkable element stroke / surface in the cone
+        if (this.surfaceType[idx] !== SURFACE_IDS.NONE) {
+          this.timedMask[idx] = 0;
+          this.clearSurfaceCell(idx);
+          erasedSurfaces++;
+          didErase = true;
+        }
+
+        if (didErase && erasedPoints.length < 28 && Math.random() < 0.45) {
+          erasedPoints.push({ x: wx, y: wy });
+        }
+      }
+    }
+
+    if (erasedWalls > 0) {
+      this.flowDirty = true;
+      this.wallVisualDirty = true;
+    }
+    if (erasedSurfaces > 0) {
+      this.surfaceVisualDirty = true;
+    }
+
+    return { erasedWalls, erasedSurfaces, erasedPoints };
   }
 
   /**
@@ -842,6 +1079,98 @@ export class Grid {
   }
 
   /**
+   * Synergy Glüh-Barriere (Stahl + Feuer): Fire touching a Steel wall heats the connected
+   * Steel wall red-hot for 10s, consuming the touching Fire cells.
+   */
+  triggerHeatedSteelConnections() {
+    if (this.surfaceCellCount === 0 || this.wallCellCount === 0) return 0;
+
+    const cols = this.cols;
+    const rows = this.rows;
+    const surf = this.surfaceType;
+    const wallType = this.wallType;
+    const steelId = WALL_TYPES.steel.id;
+    const heatedDur = WALL_TYPES.steel.heatedDuration || 10.0;
+
+    const seedSteel = [];
+    const consumedFire = [];
+
+    for (let cy = 0; cy < rows; cy++) {
+      const rowOff = cy * cols;
+      for (let cx = 0; cx < cols; cx++) {
+        const idx = rowOff + cx;
+        if (surf[idx] !== SURFACE_IDS.FIRE && surf[idx] !== SURFACE_IDS.BURNING_OIL) continue;
+
+        let touchesSteel = false;
+        for (let d = 0; d < 8; d++) {
+          const nx = cx + DIRS[d].dx;
+          const ny = cy + DIRS[d].dy;
+          if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+          const nIdx = ny * cols + nx;
+          if (wallType[nIdx] === steelId && this.wallHp[nIdx] > 0) {
+            touchesSteel = true;
+            if (this.steelHeated[nIdx] <= 0) {
+              this.steelHeated[nIdx] = heatedDur;
+              seedSteel.push(nIdx);
+            }
+          }
+        }
+
+        if (touchesSteel && surf[idx] === SURFACE_IDS.FIRE) {
+          consumedFire.push(idx);
+        }
+      }
+    }
+
+    for (let i = 0; i < consumedFire.length; i++) {
+      this.clearSurfaceCell(consumedFire[i]);
+    }
+
+    if (seedSteel.length === 0) return 0;
+
+    let head = 0;
+    while (head < seedSteel.length) {
+      const cur = seedSteel[head++];
+      this.heatedSteelCells.push(cur);
+
+      const cx = cur % cols;
+      const cy = (cur - cx) / cols;
+      for (let d = 0; d < 8; d++) {
+        const nx = cx + DIRS[d].dx;
+        const ny = cy + DIRS[d].dy;
+        if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
+        const nIdx = ny * cols + nx;
+        if (wallType[nIdx] === steelId && this.wallHp[nIdx] > 0 && this.steelHeated[nIdx] <= 0) {
+          this.steelHeated[nIdx] = heatedDur;
+          seedSteel.push(nIdx);
+        }
+      }
+    }
+
+    this.wallVisualDirty = true;
+    return seedSteel.length;
+  }
+
+  /**
+   * Returns true if any cell within a 1-cell radius of (cx, cy) is a red-hot Heated Steel wall.
+   */
+  hasAdjacentHeatedSteel(cx, cy) {
+    if (this.heatedSteelCells.length === 0) return false;
+    const minX = Math.max(0, cx - 1);
+    const maxX = Math.min(this.cols - 1, cx + 1);
+    const minY = Math.max(0, cy - 1);
+    const maxY = Math.min(this.rows - 1, cy + 1);
+
+    for (let ny = minY; ny <= maxY; ny++) {
+      const rowOff = ny * this.cols;
+      for (let nx = minX; nx <= maxX; nx++) {
+        if (this.steelHeated[rowOff + nx] > 0) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * Advances burning oil chain reactions, timed hazards (burning oil, acid puddles,
    * charged steel electro-fence), and retro pixel flicker animation.
    */
@@ -928,8 +1257,24 @@ export class Grid {
       this.chargedSteelCells.length = write;
     }
 
-    // 4. Crisp retro pixel flicker (~10 Hz) whenever animated surfaces or animated walls exist
-    const hasAnimWalls = this.poisonCellCount > 0 || this.chargedSteelCells.length > 0;
+    // 3b. Tick down heated Steel Glüh-Barriere timer
+    if (this.heatedSteelCells.length > 0) {
+      let write = 0;
+      for (let i = 0; i < this.heatedSteelCells.length; i++) {
+        const idx = this.heatedSteelCells[i];
+        this.steelHeated[idx] -= dt;
+        if (this.steelHeated[idx] <= 0) {
+          this.steelHeated[idx] = 0;
+          this.wallVisualDirty = true;
+        } else {
+          this.heatedSteelCells[write++] = idx;
+        }
+      }
+      this.heatedSteelCells.length = write;
+    }
+
+    // 4. Crisp retro pixel flicker (~10 Hz) whenever animated surfaces or charged/heated steel walls exist
+    const hasAnimWalls = this.chargedSteelCells.length > 0 || this.heatedSteelCells.length > 0;
     if (this.surfaceCellCount > 0 || hasAnimWalls) {
       this.flickerTimer += dt;
       if (this.flickerTimer >= 0.095) {
@@ -1135,8 +1480,7 @@ export class Grid {
     const wallMaxHp = this.wallMaxHp;
     const wallType = this.wallType;
     const steelCharged = this.steelCharged;
-    const acidId = WALL_TYPES.acid.id;
-    const poisonId = WALL_TYPES.poison.id;
+    const steelHeated = this.steelHeated;
     const steelId = WALL_TYPES.steel.id;
     const frame = this.flickerFrame;
 
@@ -1150,34 +1494,28 @@ export class Grid {
         const ratio = wallMaxHp[i] > 0 ? Math.max(0.2, Math.min(1, hp / wallMaxHp[i])) : 1;
         const hash = ((i * 2654435761) >>> 24) + frame * 37;
 
-        if (wType === acidId) {
-          // Toxic green acid wall
-          data[p] = Math.round(52 + (1 - ratio) * 55);
-          data[p + 1] = Math.round(176 + (1 - ratio) * 35);
-          data[p + 2] = Math.round(42 + (1 - ratio) * 25);
-          data[p + 3] = Math.round(145 + ratio * 110);
-        } else if (wType === poisonId) {
-          // Bubbling purple poison wall
-          const bubble = (hash & 7) === 0;
-          data[p] = bubble ? 196 : Math.round(138 + (1 - ratio) * 38);
-          data[p + 1] = bubble ? 112 : Math.round(46 + (1 - ratio) * 24);
-          data[p + 2] = bubble ? 255 : Math.round(196 + (1 - ratio) * 30);
-          data[p + 3] = Math.round(148 + ratio * 107);
-        } else if (wType === steelId) {
-          // Gleaming silver steel wall with subtle riveted pixel grain; crackles when charged!
+        if (wType === steelId) {
+          // Gleaming silver steel wall; crackles cyan/yellow when charged, glows molten orange when heated!
           const charged = steelCharged[i] > 0;
+          const heated = steelHeated[i] > 0;
           if (charged && (hash & 3) === 0) {
             const brightYellow = (hash & 4) === 0;
             data[p] = brightYellow ? 255 : 95;
             data[p + 1] = brightYellow ? 242 : 235;
             data[p + 2] = brightYellow ? 110 : 255;
             data[p + 3] = 255;
+          } else if (heated && (hash & 3) <= 1) {
+            const hotGold = (hash & 4) === 0;
+            data[p] = hotGold ? 255 : 238;
+            data[p + 1] = hotGold ? 210 : 98;
+            data[p + 2] = hotGold ? 72 : 24;
+            data[p + 3] = 255;
           } else {
             const grain = (((i * 1103515245) >>> 25) % 5) - 2; // -2..+2 subtle metallic variance
             const boost = grain === 2 ? 22 : grain * 8;
-            data[p] = Math.min(245, Math.max(120, (charged ? 168 : 186) + boost));
-            data[p + 1] = Math.min(250, Math.max(130, (charged ? 216 : 198) + boost));
-            data[p + 2] = Math.min(255, Math.max(140, (charged ? 236 : 208) + boost));
+            data[p] = Math.min(250, Math.max(120, (heated ? 220 : charged ? 168 : 186) + boost));
+            data[p + 1] = Math.min(250, Math.max(90, (heated ? 132 : charged ? 216 : 198) + boost));
+            data[p + 2] = Math.min(255, Math.max(60, (heated ? 88 : charged ? 236 : 208) + boost));
             data[p + 3] = 255;
           }
         } else {
@@ -1258,6 +1596,20 @@ export class Grid {
         data[p + 1] = Math.max(24, 44 + grain);
         data[p + 2] = Math.min(225, 188 + grain);
         data[p + 3] = Math.round(135 + wearRatio * 105);
+      } else if (st === SURFACE_IDS.ICE) {
+        // Smooth, clean cool crystal-ice fill (crisp borders & diagonal glints layer in Renderer)
+        const wearRatio = sMax[i] > 0 ? Math.max(0.45, Math.min(1, sHp[i] / sMax[i])) : 1;
+        data[p] = 104;
+        data[p + 1] = 204;
+        data[p + 2] = 236;
+        data[p + 3] = Math.round(165 + wearRatio * 85);
+      } else if (st === SURFACE_IDS.GRAVITY) {
+        // Deep Singularity Black core (#0d0a14); Neon-Rosé Event Horizon rim & suction streaks layer in Renderer
+        const wearRatio = sMax[i] > 0 ? Math.max(0.48, Math.min(1, sHp[i] / sMax[i])) : 1;
+        data[p] = 13;
+        data[p + 1] = 10;
+        data[p + 2] = 20;
+        data[p + 3] = Math.round(180 + wearRatio * 70);
       } else if (st === SURFACE_IDS.LIGHTNING) {
         // Completely transparent base: free jagged pixel electricity renders cleanly in Renderer
         data[p + 3] = 0;

@@ -9,15 +9,21 @@ import {
   ROTATION_BOSS_IDS,
   GREED_CURSES,
   RANDOM_START_ELEMENTS,
+  SCRATCH_TICKETS,
   getPermanentUpgradeCost,
+  getScratchTicketCost,
   getRarityWeights,
 } from './config.js';
+import { CARD_CONFIG, CardCollection, getCardById, computeActiveSets } from './cards.js';
+import { BestiaryTracker } from './bestiary.js';
 
 const STORAGE_KEY = 'strich_verteidigung_save_v1';
+const RUN_SAVE_KEY = 'strich_verteidigung_run_v1';
 
 export const PHASE = {
   LANG: 'lang',
   MENU: 'menu',
+  ALBUM: 'album',
   SHOP: 'shop',
   SETTINGS: 'settings',
   BUILD: 'build',
@@ -81,10 +87,14 @@ function loadMeta() {
 export class GameState {
   constructor() {
     this.meta = loadMeta();
+    this.collection = new CardCollection();
+    this.bestiary = new BestiaryTracker();
     this.phase = PHASE.MENU;
     this.run = this.createFreshRun();
     this.lastWaveGoldEarned = 0;
     this.lastSparfuchsBonus = 0;
+    this.lastInterestBonus = 0;
+    this.lastNewlyActivatedSets = [];
     this.offeredUpgrades = [];
   }
 
@@ -94,6 +104,108 @@ export class GameState {
     } catch {
       // Ignore storage quota or private-mode failures
     }
+  }
+
+  /**
+   * Auto-saves the current run at the start of Build Phase so Mobile tab reloads never wipe progress.
+   */
+  saveActiveRun(inheritedWallsSerialized = null) {
+    if (!this.run || this.run.heartHp <= 0) return;
+    try {
+      const payload = {
+        v: 1,
+        run: this.run,
+        inheritedWalls: inheritedWallsSerialized || null,
+      };
+      window.localStorage.setItem(RUN_SAVE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota / private-mode failures
+    }
+  }
+
+  loadSavedRunPayload() {
+    try {
+      const raw = window.localStorage.getItem(RUN_SAVE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.run || typeof parsed.run !== 'object') return null;
+      if (!Number.isFinite(parsed.run.wave) || parsed.run.wave < 1) return null;
+      if (!Number.isFinite(parsed.run.heartHp) || parsed.run.heartHp <= 0) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  getSavedRunInfo() {
+    const payload = this.loadSavedRunPayload();
+    if (!payload) return null;
+    return { wave: Math.max(1, Math.floor(payload.run.wave)) };
+  }
+
+  restoreSavedRun() {
+    const payload = this.loadSavedRunPayload();
+    if (!payload) return null;
+
+    const fresh = this.createFreshRun();
+    const saved = payload.run;
+    this.run = {
+      ...fresh,
+      ...saved,
+      tankMultByType: { ...fresh.tankMultByType, ...(saved.tankMultByType || {}) },
+      inkByType: { ...fresh.inkByType, ...(saved.inkByType || {}) },
+      inkSpentByType: { ...fresh.inkSpentByType, ...(saved.inkSpentByType || {}) },
+      totalKills: Number.isFinite(saved.totalKills) ? saved.totalKills : 0,
+      unlockedSlots: Array.isArray(saved.unlockedSlots) && saved.unlockedSlots.length > 0
+        ? saved.unlockedSlots.filter((k) => Boolean(WALL_TYPES[k]))
+        : ['standard'],
+      activeCurses: Array.isArray(saved.activeCurses) ? [...saved.activeCurses] : [],
+      bannedUpgradeIds: Array.isArray(saved.bannedUpgradeIds) ? [...saved.bannedUpgradeIds] : [],
+      collectedCardIds: Array.isArray(saved.collectedCardIds) ? [...saved.collectedCardIds] : [],
+      seenRotationBosses: Array.isArray(saved.seenRotationBosses) ? [...saved.seenRotationBosses] : [],
+    };
+    if (!this.run.unlockedSlots.includes('standard')) {
+      this.run.unlockedSlots.unshift('standard');
+    }
+    if (!this.run.unlockedSlots.includes(this.run.selectedWallType)) {
+      this.run.selectedWallType = 'standard';
+    }
+    this.lastWaveGoldEarned = 0;
+    this.lastSparfuchsBonus = 0;
+    this.lastInterestBonus = 0;
+    this.offeredUpgrades = [];
+    this.phase = PHASE.BUILD;
+    return payload;
+  }
+
+  clearSavedRun() {
+    try {
+      window.localStorage.removeItem(RUN_SAVE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  /**
+   * Permanently resets all gameplay progress (Gold, Shop upgrades, Tactical unlocks, Best Wave,
+   * Card Album, active & saved run) while leaving Language and Audio settings untouched.
+   */
+  resetProgress() {
+    this.meta = createDefaultMeta();
+    this.collection.reset();
+    this.bestiary.reset();
+    this.clearSavedRun();
+    this.run = this.createFreshRun();
+    this.lastWaveGoldEarned = 0;
+    this.lastSparfuchsBonus = 0;
+    this.lastInterestBonus = 0;
+    this.offeredUpgrades = [];
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    this.saveMeta();
   }
 
   getPermanentBonus(id) {
@@ -111,13 +223,30 @@ export class GameState {
   }
 
   getElementDamageMultiplier() {
-    const base = 1 + this.getPermanentBonus('elementDamage');
-    return base * (this.hasCurse('glass_cannon') ? 1.4 : 1);
+    let mult = 1 + this.getPermanentBonus('elementDamage');
+    if (this.hasCurse('glass_cannon')) mult *= 1.4;
+    if (this.run?.hasAssassinenStich) mult *= 1.35;
+    if (this.run?.hasMagierFokus) mult *= 1.35;
+    if (this.run?.hasElementUeberdruck) mult *= 1.4;
+    return mult;
+  }
+
+  getSetProgress() {
+    return computeActiveSets(this.run?.collectedCardIds || []);
+  }
+
+  hasSetBonus(setId) {
+    const { activeIds } = this.getSetProgress();
+    return activeIds.includes(setId);
   }
 
   getGoldMultiplier() {
-    const base = 1 + this.getPermanentBonus('goldMultiplier');
-    return base * (this.hasCurse('ink_dropouts') ? 1.5 : 1);
+    let mult = 1 + this.getPermanentBonus('goldMultiplier');
+    if (this.hasCurse('ink_dropouts')) mult *= 1.5;
+    if (this.hasCurse('ink_tax')) mult *= 1.35;
+    if (this.run?.hasTricksterBlatt) mult *= 1.2;
+    if (this.hasSetBonus('gold')) mult *= 1.2;
+    return mult;
   }
 
   getLuckLevel() {
@@ -125,11 +254,11 @@ export class GameState {
   }
 
   getUpgradeOfferCount() {
-    return this.hasTactic('threeCards') ? 3 : 2;
+    return this.hasTactic('threeCards') ? 3 : CARD_CONFIG.baseCardChoices;
   }
 
   /**
-   * Mogul Run-Upgrade + Glaskanone Curse (+40 % damage for all walls & elements).
+   * Mogul Run-Upgrade + Glaskanone Curse + Boss signature wall damage bonuses.
    */
   getWallDamageMultiplier() {
     const lvl = this.run.mogulLevel || 0;
@@ -140,6 +269,12 @@ export class GameState {
     }
     if (this.hasCurse('glass_cannon')) {
       mult *= 1.4;
+    }
+    if (this.run?.hasAssassinenStich) {
+      mult *= 1.35;
+    }
+    if (this.run?.hasSchattenTinte) {
+      mult *= 2.0;
     }
     return mult;
   }
@@ -171,6 +306,40 @@ export class GameState {
   }
 
   /**
+   * Duplicate-protected Scratch-Off ticket purchase in the Retro Shop.
+   * Returns { ok, reason, card, remainingAfter } without spending gold if sold out or unaffordable.
+   */
+  buyScratchTicket(ticketId) {
+    const ticket = SCRATCH_TICKETS.find((t) => t.id === ticketId);
+    if (!ticket) return { ok: false, reason: 'invalid' };
+
+    const remainingIds = this.collection.getLockedCardIdsFrom(ticket.cardIds);
+    if (remainingIds.length === 0) {
+      return { ok: false, reason: 'sold_out' };
+    }
+    const unlockedInTier = ticket.cardIds.length - remainingIds.length;
+    const currentCost = getScratchTicketCost(ticket, unlockedInTier);
+    if (this.meta.gold < currentCost) {
+      return { ok: false, reason: 'no_gold' };
+    }
+
+    const pickedId = remainingIds[Math.floor(Math.random() * remainingIds.length)];
+    const card = getCardById(pickedId);
+    if (!card) return { ok: false, reason: 'invalid' };
+
+    this.meta.gold -= currentCost;
+    this.saveMeta();
+    this.collection.unlockCardToPool(pickedId);
+
+    return {
+      ok: true,
+      card,
+      ticket,
+      remainingAfter: remainingIds.length - 1,
+    };
+  }
+
+  /**
    * True Roguelike fresh run state: resets Wave to 1, clears all Run upgrades, bans &
    * unlocked element strokes, preserving ONLY persistent Gold & permanent Menu upgrades.
    */
@@ -195,6 +364,49 @@ export class GameState {
       hasNapalm: false,
       hasAcidBlast: false,
       hasHighVoltage: false,
+      // Phase 2 exclusive Shop & Boss card flags
+      hasZuendfunke: false,
+      hasStahlReflex: false,
+      hasSeuchenSprung: false,
+      notgroschenLevel: 0,
+      hasAetzendeAsche: false,
+      architectLevel: 0,
+      hasKolossBollwerk: false,
+      hasSchwarmEcho: false,
+      hasPhasenSchild: false,
+      hasTricksterBlatt: false,
+      hasAssassinenStich: false,
+      hasMagierFokus: false,
+      hasSchattenTinte: false,
+      hasKorrekturTinte: false,
+      waveCorrectionInk: 0,
+      waveCorrectionMaxInk: 0,
+      hasZeitlupe: false,
+      // Phase 3 build-around & synergy flags
+      hasThermoschock: false,
+      hasEissplitter: false,
+      hasDoppelDestillat: false,
+      hasOelSumpf: false,
+      hasKatalysator: false,
+      schrottLevel: 0,
+      hasHochspannungsKette: false,
+      hasElementUeberdruck: false,
+      hasUeberladung: false,
+      hasEreignishorizont: false,
+      hasGoldeneRuestung: false,
+      hasHochspannungsPol: false,
+      hasZinseszins: false,
+      hasBlutTinte: false,
+      // 4 new cross-element synergy flags
+      hasSupraleiter: false,
+      hasTeerSeuche: false,
+      hasGluehBarriere: false,
+      hasImplosionsWall: false,
+      nextWaveBonusInkRatio: 0,
+      blutTinteTriggeredThisWave: false,
+      guaranteedHighRarityNext: false,
+      lastWaveWasBoss: false,
+      instantGoldBonus: 0,
       startElementAssigned: null,
       pendingSparfuchsGold: 0,
       unlockedSlots: ['standard'],
@@ -207,6 +419,8 @@ export class GameState {
         poison: 1,
         lightning: 1,
         steel: 1,
+        ice: 1,
+        gravity: 1,
       },
       inkByType: {
         standard: baseStandardInk,
@@ -216,10 +430,25 @@ export class GameState {
         poison: WALL_TYPES.poison.baseTank,
         lightning: WALL_TYPES.lightning.baseTank,
         steel: WALL_TYPES.steel.baseTank,
+        ice: WALL_TYPES.ice.baseTank,
+        gravity: WALL_TYPES.gravity.baseTank,
       },
+      inkSpentByType: {
+        standard: 0,
+        oil: 0,
+        fire: 0,
+        acid: 0,
+        poison: 0,
+        lightning: 0,
+        steel: 0,
+        ice: 0,
+        gravity: 0,
+      },
+      totalKills: 0,
       bannedUpgradeIds: [],
+      collectedCardIds: [],
       banUsedThisRun: false,
-      rerollUsedThisWave: false,
+      rerollsUsedThisWave: 0,
       activeCurses: [],
       offeredCurse: null,
       lastBossId: null,
@@ -239,31 +468,76 @@ export class GameState {
 
   getMaxInk(typeKey = this.run.selectedWallType) {
     const waveMult = this.run.currentWaveInkMult || 1;
+    const taxMult = this.hasCurse('ink_tax') ? 0.85 : 1;
+    const bonusMult = 1 + (this.run.nextWaveBonusInkRatio || 0);
     if (typeKey === 'steel') {
-      return Math.round(WALL_TYPES.steel.baseTank * waveMult);
+      return Math.round(WALL_TYPES.steel.baseTank * waveMult * taxMult);
     }
     const mult = this.run.tankMultByType[typeKey] || 1;
     if (typeKey === 'standard') {
-      return Math.round(this.run.baseStandardInk * mult * waveMult);
+      return Math.round(this.run.baseStandardInk * mult * waveMult * taxMult * bonusMult);
     }
     const def = WALL_TYPES[typeKey] || WALL_TYPES.standard;
-    return Math.round((def.baseTank || 200) * mult * waveMult);
+    return Math.round((def.baseTank || 200) * mult * waveMult * taxMult * bonusMult);
   }
 
   getCurrentInk(typeKey = this.run.selectedWallType) {
     return this.run.inkByType[typeKey] ?? 0;
   }
 
+  getCorrectionMaxInk() {
+    return Math.max(40, Math.round(this.getMaxInk('standard') * 0.25));
+  }
+
+  refillCorrectionInk() {
+    if (this.run.hasKorrekturTinte) {
+      const max = this.getCorrectionMaxInk();
+      this.run.waveCorrectionMaxInk = max;
+      this.run.waveCorrectionInk = max;
+    } else {
+      this.run.waveCorrectionMaxInk = 0;
+      this.run.waveCorrectionInk = 0;
+    }
+  }
+
+  spendCorrectionInk(amount) {
+    const next = Math.max(0, (this.run.waveCorrectionInk || 0) - amount);
+    this.run.waveCorrectionInk = next <= 0.1 ? 0 : next;
+    this.recordInkSpent('standard', amount);
+  }
+
   spendInk(typeKey, amount) {
     const cur = this.getCurrentInk(typeKey);
     const next = Math.max(0, cur - amount);
     this.run.inkByType[typeKey] = next <= 0.1 ? 0 : next;
+    this.recordInkSpent(typeKey, amount);
+  }
+
+  recordInkSpent(typeKey, amount) {
+    if (!this.run.inkSpentByType) this.run.inkSpentByType = {};
+    this.run.inkSpentByType[typeKey] = (this.run.inkSpentByType[typeKey] || 0) + Math.max(0, amount);
+  }
+
+  getFavoriteStroke() {
+    const map = this.run.inkSpentByType || {};
+    let bestKey = 'standard';
+    let bestAmt = -1;
+    for (const [k, v] of Object.entries(map)) {
+      if (v > bestAmt && WALL_TYPES[k]) {
+        bestAmt = v;
+        bestKey = k;
+      }
+    }
+    return bestKey;
   }
 
   refundInk(typeKey, amount) {
     const cur = this.getCurrentInk(typeKey);
     const max = this.getMaxInk(typeKey);
     this.run.inkByType[typeKey] = Math.min(max, cur + amount);
+    if (this.run.inkSpentByType && this.run.inkSpentByType[typeKey] > 0) {
+      this.run.inkSpentByType[typeKey] = Math.max(0, this.run.inkSpentByType[typeKey] - amount);
+    }
   }
 
   getBrushDiameter(typeKey = this.run.selectedWallType) {
@@ -284,7 +558,17 @@ export class GameState {
   }
 
   get wallHp() {
-    return Math.max(2, Math.round(this.run.baseWallHp * this.run.wallHpMultiplier));
+    const goldArmorMult = this.run.hasGoldeneRuestung
+      ? 1 + Math.min(0.6, Math.floor((this.run.runGold || 0) / 25) * 0.02)
+      : 1;
+    const fragileMult = this.hasCurse('fragile_foundation') ? 0.75 : 1;
+    const fortressMult = this.hasSetBonus('fortress') ? 1.2 : 1;
+    return Math.max(
+      2,
+      Math.round(
+        this.run.baseWallHp * this.run.wallHpMultiplier * goldArmorMult * fragileMult * fortressMult
+      )
+    );
   }
 
   selectWallType(typeKey) {
@@ -333,31 +617,33 @@ export class GameState {
   applyUnusedInkBonuses() {
     const unusedRatio = this.getUnusedInkRatio();
 
-    if (this.run.sparfuchsLevel > 0 && unusedRatio > 0.05) {
+    const goldSaverLevel =
+      (this.run.sparfuchsLevel || 0) + (this.run.notgroschenLevel || 0) * 1.5;
+    if (goldSaverLevel > 0 && unusedRatio > 0.05) {
       const basePool = 10 + this.run.wave * 2;
       this.run.pendingSparfuchsGold = Math.max(
         1,
-        Math.round(unusedRatio * basePool * this.run.sparfuchsLevel)
+        Math.round(unusedRatio * basePool * goldSaverLevel)
       );
     } else {
       this.run.pendingSparfuchsGold = 0;
     }
 
+    let shield = (this.run.hasPhasenSchild ? 6 : 0) + (this.hasSetBonus('fortress') ? 3 : 0);
     if (this.run.inkShieldLevel > 0 && unusedRatio > 0.05) {
-      this.run.heartShield = Math.max(
-        1,
-        Math.round(unusedRatio * (5 + this.run.inkShieldLevel * 4))
-      );
-    } else {
-      this.run.heartShield = 0;
+      shield += Math.max(1, Math.round(unusedRatio * (5 + this.run.inkShieldLevel * 4)));
     }
+    this.run.heartShield = shield;
   }
 
   /**
    * Applies damage to the Heart, absorbing with temporary Ink Shield first.
    * Glaskanone Greed Curse doubles incoming Heart damage!
    */
-  damageHeart(amount) {
+  damageHeart(amount, extraShieldStrip = 0) {
+    if (extraShieldStrip > 0 && this.run.heartShield > 0) {
+      this.run.heartShield = Math.max(0, this.run.heartShield - extraShieldStrip);
+    }
     let remaining = this.hasCurse('glass_cannon') ? amount * 2 : amount;
     if (this.run.heartShield > 0) {
       const absorbed = Math.min(this.run.heartShield, remaining);
@@ -478,8 +764,16 @@ export class GameState {
       this.run.activeCurses.push(curse.id);
       if (curse.id === 'ruler_only') {
         this.run.wallHpMultiplier *= 1.3;
+      } else if (curse.id === 'fragile_foundation') {
+        this.meta.gold += 80;
+        this.run.runGold += 80;
+        this.run.guaranteedHighRarityNext = true;
+        this.saveMeta();
       }
     }
+    this.collection.markDiscovered(curse.id);
+    if (!Array.isArray(this.run.collectedCardIds)) this.run.collectedCardIds = [];
+    this.run.collectedCardIds.push(curse.id);
     this.run.offeredCurse = null;
     this.run.wave += 1;
     this.refillAllInk();
@@ -496,9 +790,11 @@ export class GameState {
   }
 
   startNewRun() {
+    this.clearSavedRun();
     this.run = this.createFreshRun();
     this.lastWaveGoldEarned = 0;
     this.lastSparfuchsBonus = 0;
+    this.lastInterestBonus = 0;
     this.offeredUpgrades = [];
     this.phase = PHASE.BUILD;
   }
@@ -509,12 +805,19 @@ export class GameState {
     const rawSparfuchs = this.run.pendingSparfuchsGold || 0;
     const sparfuchsBonus = rawSparfuchs > 0 ? Math.max(1, Math.round(rawSparfuchs * goldMult)) : 0;
 
+    // Zinseszins: +10 % interest on current Run-Gold at end of wave (capped at +50 G/wave)
+    const interestBonus =
+      this.run.hasZinseszins && this.run.runGold > 0
+        ? Math.min(50, Math.floor(this.run.runGold * 0.1))
+        : 0;
+
     this.run.pendingSparfuchsGold = 0;
     this.run.heartShield = 0;
 
-    const totalEarned = scaledBase + sparfuchsBonus;
+    const totalEarned = scaledBase + sparfuchsBonus + interestBonus;
     this.lastWaveGoldEarned = totalEarned;
     this.lastSparfuchsBonus = sparfuchsBonus;
+    this.lastInterestBonus = interestBonus;
     this.run.runGold += totalEarned;
     this.meta.gold += totalEarned;
 
@@ -527,20 +830,26 @@ export class GameState {
 
   getEligibleRunUpgrades(excludeIds = []) {
     const excluded = new Set([...this.run.bannedUpgradeIds, ...excludeIds]);
-    return RUN_UPGRADES.filter(
-      (u) => !excluded.has(u.id) && (!u.canOffer || u.canOffer(this.run))
-    );
+    return RUN_UPGRADES.filter((u) => {
+      if (excluded.has(u.id)) return false;
+      if (!this.collection.isPoolUnlocked(u.id)) return false;
+      return !u.canOffer || u.canOffer(this.run);
+    });
   }
 
   /**
-   * Draws a single upgrade from `pool` weighted by its rarity tier and player's Luck level.
-   * Removes and returns the picked upgrade from `pool`.
+   * Draws a single upgrade from `pool` weighted by dynamic wave/boss/luck rarity tiers
+   * and gives a 2x intra-tier synergy boost when the player already owns matching elements.
    */
-  pickWeightedByRarity(pool) {
+  pickWeightedByRarity(pool, { forceHighRarity = false } = {}) {
     if (pool.length === 0) return null;
 
-    const weights = getRarityWeights(this.getLuckLevel());
-    const buckets = { common: [], rare: [], epic: [] };
+    const weights = getRarityWeights(
+      this.getLuckLevel(),
+      this.run.wave,
+      Boolean(this.run.lastWaveWasBoss)
+    );
+    const buckets = { common: [], rare: [], epic: [], legendary: [] };
     for (let i = 0; i < pool.length; i++) {
       const r = pool[i].rarity || 'common';
       if (buckets[r]) {
@@ -550,16 +859,31 @@ export class GameState {
       }
     }
 
-    const availableTiers = Object.entries(buckets).filter(([, list]) => list.length > 0);
+    let availableTiers = Object.entries(buckets).filter(
+      ([tier, list]) => list.length > 0 && (weights[tier] || 0) > 0
+    );
+    if (availableTiers.length === 0) {
+      availableTiers = Object.entries(buckets).filter(([, list]) => list.length > 0);
+    }
+
+    if (forceHighRarity) {
+      const highOnly = availableTiers.filter(
+        ([tier]) => tier === 'epic' || tier === 'legendary'
+      );
+      if (highOnly.length > 0) {
+        availableTiers = highOnly;
+      }
+    }
+
     let totalWeight = 0;
     for (const [tier] of availableTiers) {
-      totalWeight += weights[tier] || 10;
+      totalWeight += Math.max(1, weights[tier] || 10);
     }
 
     let roll = Math.random() * totalWeight;
     let chosenTier = availableTiers[availableTiers.length - 1][0];
     for (const [tier] of availableTiers) {
-      roll -= weights[tier] || 10;
+      roll -= Math.max(1, weights[tier] || 10);
       if (roll <= 0) {
         chosenTier = tier;
         break;
@@ -567,7 +891,32 @@ export class GameState {
     }
 
     const list = buckets[chosenTier];
-    const picked = list[Math.floor(Math.random() * list.length)];
+    // Smart synergy weighting: favor cards matching already-owned run elements
+    let cardWeightSum = 0;
+    const cardWeights = list.map((u) => {
+      let w = 1;
+      if (Array.isArray(u.synergyElements)) {
+        const ownedMatches = u.synergyElements.filter((el) =>
+          this.run.unlockedSlots.includes(el)
+        ).length;
+        if (ownedMatches > 0) w += ownedMatches * 0.9;
+      } else if (u.category === 'duo') {
+        w += 0.9;
+      }
+      cardWeightSum += w;
+      return w;
+    });
+
+    let cRoll = Math.random() * cardWeightSum;
+    let picked = list[list.length - 1];
+    for (let i = 0; i < list.length; i++) {
+      cRoll -= cardWeights[i];
+      if (cRoll <= 0) {
+        picked = list[i];
+        break;
+      }
+    }
+
     const poolIdx = pool.indexOf(picked);
     if (poolIdx !== -1) {
       pool.splice(poolIdx, 1);
@@ -577,11 +926,12 @@ export class GameState {
 
   /**
    * Rolls 2 (or 3 with tactical unlock) distinct rarity-weighted Run Upgrades.
-   * Guarantees an Element Unlock offer early in the run if < 2 slots unlocked.
+   * Guarantees an Element Unlock offer early in the run if < 2 slots unlocked,
+   * and honors Brüchiges Fundament's guaranteed Epic/Legendary offer.
    */
   rollRunUpgrades(count = this.getUpgradeOfferCount(), excludeIds = [], resetReroll = true) {
     if (resetReroll) {
-      this.run.rerollUsedThisWave = false;
+      this.run.rerollsUsedThisWave = 0;
     }
 
     let eligible = this.getEligibleRunUpgrades(excludeIds);
@@ -599,8 +949,17 @@ export class GameState {
     const picked = [];
     const pool = [...eligible];
 
+    // Brüchiges Fundament Curse: guarantee at least one Epic or Legendary card!
+    if (this.run.guaranteedHighRarityNext && pool.length > 0) {
+      const highCard = this.pickWeightedByRarity(pool, { forceHighRarity: true });
+      if (highCard) {
+        picked.push(highCard);
+      }
+      this.run.guaranteedHighRarityNext = false;
+    }
+
     // Early waves (1–3): guarantee at least one new Element Stroke choice if < 2 unlocked
-    if (this.run.wave <= 3 && this.run.unlockedSlots.length < 2) {
+    if (this.run.wave <= 3 && this.run.unlockedSlots.length < 2 && picked.length < count) {
       const unlocks = pool.filter((u) => u.category === 'unlock');
       if (unlocks.length > 0) {
         const chosenUnlock = unlocks[Math.floor(Math.random() * unlocks.length)];
@@ -620,14 +979,26 @@ export class GameState {
     return picked;
   }
 
+  getMaxRerollsPerWave() {
+    return (
+      (this.hasTactic('reroll') ? 1 : 0) +
+      (this.run.hasTricksterBlatt ? 2 : 0) +
+      (this.hasSetBonus('gold') ? 1 : 0)
+    );
+  }
+
+  getRerollsLeft() {
+    return Math.max(0, this.getMaxRerollsPerWave() - (this.run.rerollsUsedThisWave || 0));
+  }
+
   canReroll() {
-    return this.hasTactic('reroll') && !this.run.rerollUsedThisWave;
+    return this.getRerollsLeft() > 0;
   }
 
   rerollRunUpgrades() {
     if (!this.canReroll()) return false;
     const prevIds = this.offeredUpgrades.map((u) => u.id);
-    this.run.rerollUsedThisWave = true;
+    this.run.rerollsUsedThisWave = (this.run.rerollsUsedThisWave || 0) + 1;
     this.rollRunUpgrades(this.getUpgradeOfferCount(), prevIds, false);
     return true;
   }
@@ -661,7 +1032,19 @@ export class GameState {
   applyRunUpgrade(upgradeId) {
     const upgrade = this.offeredUpgrades.find((u) => u.id === upgradeId);
     if (!upgrade) return false;
+    const prevActive = new Set(this.getSetProgress().activeIds);
     upgrade.apply(this.run);
+    if (this.run.instantGoldBonus > 0) {
+      this.meta.gold += this.run.instantGoldBonus;
+      this.run.runGold += this.run.instantGoldBonus;
+      this.run.instantGoldBonus = 0;
+      this.saveMeta();
+    }
+    this.collection.markDiscovered(upgrade.id);
+    if (!Array.isArray(this.run.collectedCardIds)) this.run.collectedCardIds = [];
+    this.run.collectedCardIds.push(upgrade.id);
+    const nextActive = this.getSetProgress().activeIds;
+    this.lastNewlyActivatedSets = nextActive.filter((id) => !prevActive.has(id));
     this.offeredUpgrades = [];
     this.run.wave += 1;
     this.refillAllInk();

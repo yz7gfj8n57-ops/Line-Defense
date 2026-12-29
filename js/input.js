@@ -65,6 +65,9 @@ export class InputHandler {
     const pos = this.toWorldCoords(event);
     this.lastX = pos.x;
     this.lastY = pos.y;
+    if (typeof this.callbacks.onDrawingActiveChange === 'function') {
+      this.callbacks.onDrawingActiveChange(true);
+    }
 
     if (this.isRulerMode()) {
       this.rulerActive = true;
@@ -148,15 +151,22 @@ export class InputHandler {
         this.callbacks.onStrokeEnd();
       }
     }
+    if (typeof this.callbacks.onDrawingActiveChange === 'function') {
+      this.callbacks.onDrawingActiveChange(false);
+    }
   }
 
   cancelStroke() {
-    const wasActive = this.activePointerId !== null && !this.rulerActive;
+    const hadPointer = this.activePointerId !== null;
+    const wasActive = hadPointer && !this.rulerActive;
     this.activePointerId = null;
     this.rulerActive = false;
     this.emitRulerPreview(null);
     if (wasActive && typeof this.callbacks.onStrokeEnd === 'function') {
       this.callbacks.onStrokeEnd();
+    }
+    if (hadPointer && typeof this.callbacks.onDrawingActiveChange === 'function') {
+      this.callbacks.onDrawingActiveChange(false);
     }
   }
 }
