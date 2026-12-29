@@ -2,17 +2,19 @@
 // Bestiarium-Detailansicht: 3-Frame-Sprite-Sheet-Slicing, Anti-Jitter,
 // Ping-Pong-Idle-Loop, Retro-LCD-Bodenschatten & Graceful Boss-Fallback
 // ============================================================================
-import { getBestiaryDetailAsset } from './bestiary.js';
+import { BESTIARY_DETAIL_ASSETS, getBestiaryDetailAsset } from './bestiary.js';
 import { renderBestiarySprite } from './sprites.js';
 
 const DETAIL_ASSET_BASE = 'assets/bestiary/';
 const PING_PONG_SEQUENCE = [0, 1, 2, 1];
 const FRAME_DURATION_MS = 205; // ~190–220 ms RPG-Idle-Tempo
 const STAGE_RES = 160; // Exaktes quadratisches Bühnen-Canvas (160x160 px)
+const PRELOAD_CONCURRENCY = 3;
 
 // In-Memory-Cache für bereits geladene & vermessene Sprite-Sheets
 // Map<url, { status: 'loading' | 'ready' | 'error', data?: AnalyzedSheet, promise?: Promise }>
 const sheetCache = new Map();
+let preloadStarted = false;
 
 /**
  * Vermisst einmalig die sichtbaren (nicht-transparenten) Pixel aller 3 Frames auf einem
@@ -182,6 +184,41 @@ function loadDetailSheet(fileName) {
 }
 
 /**
+ * Lädt alle 20 Bestiarium-Detail-PNGs (11 Gegner + 9 Bosse) non-blocking im Hintergrund vor
+ * und berechnet die Bounding-Box-/Anti-Jitter-Daten direkt beim Laden für verzögerungsfreies Öffnen.
+ */
+export function preloadAllBestiaryDetailSheets() {
+  if (preloadStarted) return;
+  preloadStarted = true;
+
+  const files = [];
+  const seen = new Set();
+  for (const cfg of Object.values(BESTIARY_DETAIL_ASSETS)) {
+    if (cfg && cfg.file && !seen.has(cfg.file)) {
+      seen.add(cfg.file);
+      files.push(cfg.file);
+    }
+  }
+  if (files.length === 0) return;
+
+  let cursor = 0;
+  const runWorker = () => {
+    if (cursor >= files.length) return;
+    const fileName = files[cursor++];
+    loadDetailSheet(fileName).finally(() => {
+      if (cursor < files.length) {
+        window.setTimeout(runWorker, 16);
+      }
+    });
+  };
+
+  const workerCount = Math.min(PRELOAD_CONCURRENCY, files.length);
+  for (let i = 0; i < workerCount; i++) {
+    window.setTimeout(runWorker, i * 25);
+  }
+}
+
+/**
  * Zeichnet einen scharfen, ovalen, geditherten Retro-LCD-Pixel-Bodenschatten (kein CSS-Blur!).
  */
 function drawDitheredGroundShadow(ctx, cx, cy, rx, ry, lightFactor = 0) {
@@ -267,27 +304,50 @@ export class BestiaryDetailRenderer {
       return;
     }
 
-    // Sofort ersten Fallback-Frame zeichnen (verhindert kurzes Aufblitzen während des Bild-Ladens)
-    this._renderFallbackFrame(ctx, typeKey, bossId, 0, false, assetCfg);
+    const isBoss = Boolean(entry.isBoss);
 
+    // Kein Detail-Asset konfiguriert -> direkt Pixel-Sprite-Fallback starten
     if (!assetCfg.file) {
+      this._renderFallbackFrame(ctx, typeKey, bossId, 0, false, assetCfg);
       this._startFallbackLoop(ctx, typeKey, bossId, assetCfg, token);
       return;
     }
 
+    const url = `${DETAIL_ASSET_BASE}${assetCfg.file}`;
+    const cached = sheetCache.get(url);
+
+    // Bereits vorgeladen -> sofort ohne 1 Frame Verzögerung und ohne Fallback-Blitzen rendern!
+    if (cached && cached.status === 'ready' && cached.data) {
+      this._renderSheetFrame(ctx, cached.data, 0, assetCfg, isBoss);
+      this._startSheetLoop(ctx, cached.data, assetCfg, isBoss, token);
+      return;
+    }
+
+    // Datei wirklich nicht vorhanden / Ladefehler -> Fallback anzeigen
+    if (cached && cached.status === 'error') {
+      this._renderFallbackFrame(ctx, typeKey, bossId, 0, false, assetCfg);
+      this._startFallbackLoop(ctx, typeKey, bossId, assetCfg, token);
+      return;
+    }
+
+    // Noch am Laden: Bühne sauber leer halten (KEIN kurzes Aufblitzen des alten Mini-Sprites!)
+    ctx.clearRect(0, 0, STAGE_RES, STAGE_RES);
+
     loadDetailSheet(assetCfg.file).then((sheet) => {
       if (token !== this.sessionToken) return; // Modal geschlossen oder gewechselt
       if (!sheet) {
+        this._renderFallbackFrame(ctx, typeKey, bossId, 0, false, assetCfg);
         this._startFallbackLoop(ctx, typeKey, bossId, assetCfg, token);
         return;
       }
-      this._startSheetLoop(ctx, sheet, assetCfg, token);
+      this._renderSheetFrame(ctx, sheet, 0, assetCfg, isBoss);
+      this._startSheetLoop(ctx, sheet, assetCfg, isBoss, token);
     });
   }
 
-  _startSheetLoop(ctx, sheet, assetCfg, token) {
+  _startSheetLoop(ctx, sheet, assetCfg, isBoss, token) {
     const startTime = performance.now();
-    let lastSeqIdx = -1;
+    let lastSeqIdx = 0;
 
     const tick = (now) => {
       if (token !== this.sessionToken) return;
@@ -295,7 +355,7 @@ export class BestiaryDetailRenderer {
       if (stepIdx !== lastSeqIdx) {
         lastSeqIdx = stepIdx;
         const frameIdx = PING_PONG_SEQUENCE[stepIdx];
-        this._renderSheetFrame(ctx, sheet, frameIdx, assetCfg);
+        this._renderSheetFrame(ctx, sheet, frameIdx, assetCfg, isBoss);
       }
       this.rafId = requestAnimationFrame(tick);
     };
@@ -303,17 +363,21 @@ export class BestiaryDetailRenderer {
     this.rafId = requestAnimationFrame(tick);
   }
 
-  _renderSheetFrame(ctx, sheet, frameIdx, assetCfg) {
+  _renderSheetFrame(ctx, sheet, frameIdx, assetCfg, isBoss = false) {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, STAGE_RES, STAGE_RES);
 
     const f = sheet.frames[frameIdx] || sheet.frames[0];
     const floating = Boolean(assetCfg.floating);
 
-    // Einheitliche Contain-Skalierung mit ~13 % Seiten-/Ober-Padding + Platz für den Bodenschatten
-    const padX = Math.round(STAGE_RES * 0.13);
-    const padTop = Math.round(STAGE_RES * 0.12);
-    const padBottom = Math.round(STAGE_RES * (floating ? 0.21 : 0.15));
+    // Einheitliche Contain-Skalierung:
+    // - Normale Gegner: ~13 % Seiten-/Ober-Padding
+    // - Bosse: knapperes ~6–8 % Padding für spürbar wuchtigere Präsenz ohne Abschneiden
+    const padX = Math.round(STAGE_RES * (isBoss ? 0.065 : 0.13));
+    const padTop = Math.round(STAGE_RES * (isBoss ? 0.06 : 0.12));
+    const padBottom = Math.round(
+      STAGE_RES * (isBoss ? (floating ? 0.145 : 0.09) : (floating ? 0.21 : 0.15))
+    );
     const availW = STAGE_RES - padX * 2;
     const availH = STAGE_RES - padTop - padBottom;
 
@@ -330,9 +394,15 @@ export class BestiaryDetailRenderer {
 
     // Dynamischer Retro-LCD-Bodenschatten (per Code)
     if (!assetCfg.hasBakedShadow) {
-      const groundBaseY = Math.round(topBase + scaledSharedH + (floating ? 12 : -2));
-      const baseRx = Math.max(16, Math.min(54, Math.round(sheet.maxFrameW * scale * (floating ? 0.31 : 0.38))));
-      const baseRy = Math.max(5, Math.min(11, Math.round(baseRx * 0.24)));
+      const groundBaseY = Math.round(
+        topBase + scaledSharedH + (floating ? (isBoss ? 9 : 12) : -2)
+      );
+      const maxShadowRx = isBoss ? 62 : 54;
+      const baseRx = Math.max(
+        16,
+        Math.min(maxShadowRx, Math.round(sheet.maxFrameW * scale * (floating ? 0.31 : 0.38)))
+      );
+      const baseRy = Math.max(5, Math.min(isBoss ? 12 : 11, Math.round(baseRx * 0.24)));
 
       let liftNorm = 0;
       if (floating) {

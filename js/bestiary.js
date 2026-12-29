@@ -51,17 +51,16 @@ export const BESTIARY_DETAIL_ASSETS = {
   springer: { file: 'springer.png',        floating: true,  hasBakedShadow: false },
   schild:   { file: 'schild_traeger.png',  floating: false, hasBakedShadow: false },
 
-  // Bosse nutzen automatisch das bestehende hochskalierte Pixel-Sprite als Fallback,
-  // solange kein eigenes Detail-PNG hinterlegt ist (einfach file: '<name>.png' ergänzen).
-  'boss:koloss':          { file: null, floating: false, hasBakedShadow: false },
-  'boss:schwarm_mutter':  { file: null, floating: true,  hasBakedShadow: false },
-  'boss:phasen_wanderer': { file: null, floating: true,  hasBakedShadow: false },
-  'boss:trickster':       { file: null, floating: false, hasBakedShadow: false },
-  'boss:assassine':       { file: null, floating: false, hasBakedShadow: false },
-  'boss:magier':          { file: null, floating: false, hasBakedShadow: false },
-  'boss:schatten':        { file: null, floating: true,  hasBakedShadow: false },
-  'boss:eraser':          { file: null, floating: false, hasBakedShadow: false },
-  'boss:chrono':          { file: null, floating: false, hasBakedShadow: false },
+  // 9 Boss-Detail-Sprites (3:1 horizontale 3-Frame-PNGs auf transparentem Hintergrund)
+  'boss:koloss':          { file: 'koloss.png',          floating: false, hasBakedShadow: false },
+  'boss:schwarm_mutter':  { file: 'schwarm_mutter.png',  floating: false, hasBakedShadow: false },
+  'boss:phasen_wanderer': { file: 'phasen_wanderer.png', floating: true,  hasBakedShadow: false },
+  'boss:trickster':       { file: 'trickster.png',       floating: false, hasBakedShadow: false },
+  'boss:assassine':       { file: 'assassine.png',       floating: false, hasBakedShadow: false },
+  'boss:magier':          { file: 'magier.png',          floating: false, hasBakedShadow: false },
+  'boss:schatten':        { file: 'schatten.png',        floating: true,  hasBakedShadow: false },
+  'boss:eraser':          { file: 'radierer.png',        floating: false, hasBakedShadow: false },
+  'boss:chrono':          { file: 'chrono-uhrwerk.png',  floating: false, hasBakedShadow: false },
 };
 
 export function getBestiaryDetailAsset(entryKey) {

@@ -520,7 +520,14 @@ export class Grid {
     const typeDef = WALL_TYPES[wallTypeKey] || WALL_TYPES.standard;
     const isSolid = Boolean(typeDef.solid);
     const isSteel = Boolean(typeDef.indestructible);
-    const inkPerCell = (typeDef.inkCostPerCell || BRUSH.inkCostPerCell) * Math.max(0.2, inkCostMult);
+    // Strichdicke-Upgrades (z. B. Dickere Mauern / Koloss-Bollwerk) dürfen KEINE Extra-Tinte kosten:
+    // Da ein dickerer Pinsel proportional zu (diameterCells / baseDiameter) mehr Zellen je Streckeneinheit malt,
+    // normalisieren wir die Tintenkosten pro Zelle exakt auf die Basis-Strichdicke des jeweiligen Strich-Typs.
+    const baseDiameter = typeDef.diameterCells || BRUSH.diameterCells;
+    const thicknessWidthRatio = Math.max(1, diameterCells / baseDiameter);
+    const inkPerCell =
+      ((typeDef.inkCostPerCell || BRUSH.inkCostPerCell) * Math.max(0.2, inkCostMult)) /
+      thicknessWidthRatio;
     const solidHp = isSteel
       ? 99999
       : Math.max(2, Math.round(baseWallHp * (typeDef.hpMultiplier || 1)));

@@ -15,6 +15,7 @@ import {
 import { PixelTransition } from './transition.js';
 import { AudioManager } from './audioManager.js';
 import { getBossCardForBossId } from './cards.js';
+import { preloadAllBestiaryDetailSheets } from './bestiaryDetail.js';
 
 const DRAW_SFX_BY_WALL_TYPE = {
   standard: 'drawWall',
@@ -173,6 +174,9 @@ class Game {
     }
 
     requestAnimationFrame((now) => this.loop(now));
+
+    // Alle 20 Bestiarium-Detail-Sprites (11 Gegner + 9 Bosse) non-blocking im Hintergrund vorladen
+    window.setTimeout(() => preloadAllBestiaryDetailSheets(), 200);
 
     // Optionales Dev-Panel (nur bei ?dev=1; vor Live-Gang einfach diese 3 Zeilen + js/debug.js löschen)
     if (urlParams.get('dev') === '1') {
