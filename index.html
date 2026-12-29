@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#9aa392" />
-  <title>Strich-Verteidigung</title>
+  <meta name="theme-color" content="#a8b896" />
+  <title>STRICH VERTEIDIGUNG</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Press+Start+2P&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -13,25 +16,47 @@
       <!-- Main Game Canvas -->
       <canvas id="game-canvas" width="360" height="640"></canvas>
 
+      <!-- Subtle Pocket-LCD Dot-Matrix Pixel Grid Overlay -->
+      <div class="lcd-dot-matrix" aria-hidden="true"></div>
+
       <!-- Top HUD Overlay inside playfield (center left open for top spawn arrow) -->
       <header id="hud" class="hud hidden">
         <div class="hud-group">
-          <div class="hud-pill" title="Aktuelle Welle">
-            <span class="hud-label">WELLE</span>
+          <button id="btn-pause" class="btn-hud-pause" type="button" title="Pause / Menü" aria-label="Pause">
+            <span aria-hidden="true">II</span>
+          </button>
+          <div id="hud-wave-pill" class="hud-pill" title="Aktuelle Welle">
+            <span id="hud-wave-label" class="hud-label">WELLE</span>
             <span id="hud-wave" class="hud-value">1</span>
           </div>
         </div>
         <div class="hud-group">
-          <div class="hud-pill hud-pill--heart" title="Herz-Leben">
+          <div id="hud-hp-pill" class="hud-pill hud-pill--heart" title="Herz-Leben">
             <span class="hud-icon" aria-hidden="true">♥</span>
             <span id="hud-hp" class="hud-value">20/20</span>
           </div>
-          <div class="hud-pill hud-pill--gold" title="Gold">
+          <div id="hud-gold-pill" class="hud-pill hud-pill--gold" title="Gold">
             <span class="hud-icon hud-icon--gold" aria-hidden="true">●</span>
             <span id="hud-gold" class="hud-value">0</span>
           </div>
         </div>
       </header>
+
+      <!-- Classic Retro Game-Boy Boss HP Bar in Top HUD (visible during Boss fights) -->
+      <div id="boss-hud" class="boss-hud hidden" aria-live="polite">
+        <div class="boss-hud-row">
+          <span class="boss-hud-title">
+            <canvas id="boss-hud-icon" class="boss-hud-icon" width="12" height="12" aria-hidden="true"></canvas>
+            <span id="boss-hud-name" class="boss-hud-name">DER KOLOSS</span>
+          </span>
+          <span id="boss-hud-hp" class="boss-hud-hp">218/218</span>
+        </div>
+        <div class="boss-hud-track">
+          <div id="boss-hud-trail" class="boss-hud-trail"></div>
+          <div id="boss-hud-fill" class="boss-hud-fill"></div>
+          <div class="boss-hud-segments" aria-hidden="true"></div>
+        </div>
+      </div>
 
       <!-- Wave Announcement Banner -->
       <div id="wave-banner" class="wave-banner hidden" aria-live="polite">
@@ -49,6 +74,9 @@
         Zeichne Mauern zum Schutz des Herzens
       </div>
 
+      <!-- Palette Hold-to-Inspect Info Pill -->
+      <div id="palette-tooltip" class="palette-tooltip hidden" aria-live="polite"></div>
+
       <!-- 4-Slot Stroke Palette Overlay (shown once >= 2 strokes unlocked) -->
       <div id="stroke-palette" class="stroke-palette hidden" role="toolbar" aria-label="Strich-Palette">
         <!-- Populated dynamically by ui.js -->
@@ -56,96 +84,511 @@
 
       <!-- Bottom Build Controls Overlay inside playfield (left & right of heart) -->
       <div id="build-controls" class="build-controls hidden">
-        <button id="btn-reset-walls" class="btn btn-secondary btn-overlay" type="button" title="Alle gezeichneten Linien löschen">
-          <span class="btn-icon" aria-hidden="true">↺</span>
-          <span>Reset</span>
+        <button id="btn-reset-walls" class="btn btn-secondary btn-overlay btn-hold-reset" type="button" title="Tippen: 1 Strich zurück · Halten: Alles löschen">
+          <span class="btn-hold-fill" aria-hidden="true"></span>
+          <span class="btn-icon" aria-hidden="true">↶</span>
+          <span id="btn-reset-label">Zurück</span>
         </button>
         <button id="btn-start-wave" class="btn btn-primary btn-overlay" type="button">
-          <span>Welle starten</span>
+          <span id="btn-start-wave-label">Welle starten</span>
           <span class="btn-icon" aria-hidden="true">▶</span>
         </button>
       </div>
 
-      <!-- Wave Enemy Counter Overlay (bottom-right corner during wave) -->
+      <!-- Wave Enemy Counter + 1x/2x Speed Toggle Overlay (bottom-right corner during wave) -->
       <div id="wave-status" class="wave-status hidden">
-        <span class="wave-status-dot" aria-hidden="true"></span>
-        <span id="wave-enemies-left">Gegner: 0</span>
+        <button id="btn-wave-speed" class="btn-wave-speed" type="button" title="Wellen-Tempo">1×</button>
+        <div class="wave-status-pill">
+          <span class="wave-status-dot" aria-hidden="true"></span>
+          <span id="wave-enemies-left">Gegner: 0</span>
+        </div>
       </div>
 
-      <!-- Main Menu & Permanent Shop Overlay -->
-      <div id="menu-overlay" class="overlay">
-        <div class="card card--menu">
+      <!-- First-Start Language Selection Screen -->
+      <div id="lang-overlay" class="overlay overlay--solid hidden">
+        <div class="card card--lang">
           <div class="menu-header">
-            <div class="menu-heart-mark" aria-hidden="true">♥</div>
+            <div class="lcd-brand-bar" aria-hidden="true">DOT-MATRIX 9:16</div>
+            <h1 id="lang-title" class="overlay-title">SPRACHE WÄHLEN</h1>
+            <p id="lang-subtitle" class="menu-subtitle">SELECT LANGUAGE</p>
+          </div>
+          <div id="lang-button-list" class="lang-list">
+            <!-- 7 chunky pixel language buttons populated by ui.js -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Clean Main Menu (Title + START / SHOP / SETTINGS) -->
+      <div id="menu-overlay" class="overlay overlay--solid hidden">
+        <div class="card card--menu">
+          <div class="lcd-status-strip" aria-hidden="true">
+            <span class="lcd-status-item">BAT [|||]</span>
+            <span class="lcd-status-item">VER 1.0</span>
+          </div>
+          <div class="menu-header">
+            <div class="pixel-heart-emblem" aria-hidden="true"></div>
             <h1 class="game-title">STRICH<br />VERTEIDIGUNG</h1>
-            <p class="menu-subtitle">Zeichne Mauern. Halte die Pixel auf.</p>
+            <p id="menu-subtitle" class="menu-subtitle">Zeichne Mauern. Halte die Pixel auf.</p>
           </div>
 
           <div class="stats-row">
             <div class="stat-box">
-              <span class="stat-label">GOLD</span>
-              <span id="menu-gold" class="stat-value stat-value--gold">0</span>
+              <span id="menu-gold-label" class="stat-label">GOLD</span>
+              <span id="menu-gold" class="stat-value">0</span>
             </div>
             <div class="stat-box">
-              <span class="stat-label">REKORD</span>
-              <span id="menu-best-wave" class="stat-value">Welle 0</span>
+              <span id="menu-record-label" class="stat-label">REKORD</span>
+              <span id="menu-best-wave" class="stat-value">–</span>
             </div>
           </div>
 
-          <div class="shop-section">
-            <h2 class="section-title">Permanente Upgrades</h2>
-            <div id="permanent-upgrades-list" class="upgrade-list">
-              <!-- Populated by ui.js -->
+          <nav class="menu-nav" aria-label="Hauptmenü">
+            <button id="btn-continue-run" class="btn btn-primary btn-block btn-lg hidden" type="button">
+              FORTSETZEN
+            </button>
+            <button id="btn-start-run" class="btn btn-primary btn-block btn-lg" type="button">
+              START
+            </button>
+            <button id="btn-open-album" class="btn btn-secondary btn-block btn-lg" type="button">
+              KARTEN
+            </button>
+            <button id="btn-open-shop-menu" class="btn btn-secondary btn-block btn-lg" type="button">
+              SHOP
+            </button>
+            <button id="btn-open-settings" class="btn btn-secondary btn-block btn-lg" type="button">
+              EINSTELLUNGEN
+            </button>
+          </nav>
+        </div>
+      </div>
+
+      <!-- Dedicated Card Collection & Bestiary Album Overlay ("KARTEN") -->
+      <div id="album-overlay" class="overlay overlay--solid hidden">
+        <div class="card card--album">
+          <div class="screen-header screen-header--album">
+            <h2 id="album-title" class="overlay-title">SAMMELALBUM</h2>
+            <span id="album-progress" class="album-progress-pill">ENTDECKT: 0 / 65</span>
+          </div>
+
+          <!-- 2-Tab Bar: KARTEN | BESTIARIUM -->
+          <div class="shop-tabs album-tabs" role="tablist">
+            <button id="btn-album-tab-cards" class="btn btn-secondary btn-shop-tab is-active" type="button" role="tab" aria-selected="true">
+              KARTEN
+            </button>
+            <button id="btn-album-tab-bestiary" class="btn btn-secondary btn-shop-tab" type="button" role="tab" aria-selected="false">
+              BESTIARIUM
+            </button>
+          </div>
+
+          <!-- Tab 1: Trading Card Collection -->
+          <div id="album-panel-cards" class="album-panel">
+            <div id="album-filters" class="album-filters" role="tablist" aria-label="Kartenfilter">
+              <button class="btn btn-secondary btn-filter is-active" type="button" data-filter="all">ALLE</button>
+              <button class="btn btn-secondary btn-filter" type="button" data-filter="upgrade">UPGRADES</button>
+              <button class="btn btn-secondary btn-filter" type="button" data-filter="element">ELEMENTE</button>
+              <button class="btn btn-secondary btn-filter" type="button" data-filter="synergy">SYNERGIEN</button>
+              <button class="btn btn-secondary btn-filter" type="button" data-filter="boss">BOSS</button>
+              <button class="btn btn-secondary btn-filter" type="button" data-filter="curse">FLÜCHE</button>
+            </div>
+
+            <div id="album-grid" class="album-grid">
+              <!-- Mini discovered & undiscovered (?) cards populated by ui.js -->
             </div>
           </div>
 
-          <button id="btn-start-run" class="btn btn-primary btn-block btn-lg" type="button">
-            Neuen Run starten
+          <!-- Tab 2: Live-Animated Bestiary (11 Enemies + 9 Bosses) -->
+          <div id="album-panel-bestiary" class="album-panel bestiary-scroll hidden">
+            <h3 id="bestiary-enemies-title" class="section-title">GEGNER</h3>
+            <div id="bestiary-enemies-grid" class="bestiary-grid"></div>
+            <h3 id="bestiary-bosses-title" class="section-title">BOSSE</h3>
+            <div id="bestiary-bosses-grid" class="bestiary-grid bestiary-grid--bosses"></div>
+          </div>
+
+          <button id="btn-album-back" class="btn btn-secondary btn-block" type="button">
+            ZURÜCK
           </button>
         </div>
       </div>
 
-      <!-- Between-Wave Roguelike Upgrade Overlay -->
-      <div id="upgrade-overlay" class="overlay hidden">
-        <div class="card card--upgrade">
-          <span id="upgrade-wave-cleared" class="badge">Welle 1 geschafft!</span>
-          <h2 class="overlay-title">Wähle ein Upgrade</h2>
-          <p id="upgrade-gold-earned" class="gold-earned">+15 Gold erhalten</p>
-          <div id="run-upgrade-choices" class="run-upgrade-grid">
-            <!-- 2 upgrade cards populated by ui.js -->
+      <!-- Album Card Full Inspection Modal -->
+      <div id="card-inspect-overlay" class="overlay overlay--modal hidden" role="dialog" aria-modal="true">
+        <div class="inspect-modal-shell">
+          <div id="card-inspect-stage" class="card-inspect-stage">
+            <!-- Full-size TCG card or undiscovered info populated by ui.js -->
+          </div>
+          <div id="card-inspect-meta" class="card-inspect-meta hidden">Gewählt: 0×</div>
+          <button id="btn-inspect-close" class="btn btn-secondary btn-block" type="button">
+            SCHLIESSEN
+          </button>
+        </div>
+      </div>
+
+      <!-- Dedicated Retro Pixel Shop Overlay (Shopkeeper Counter + 2 Tabs) -->
+      <div id="shop-overlay" class="overlay overlay--solid hidden">
+        <div class="card card--shop">
+          <div class="screen-header">
+            <h2 id="shop-title" class="overlay-title">PIXEL-LADEN</h2>
+            <div class="shop-gold-pill">
+              <span class="hud-icon hud-icon--gold" aria-hidden="true">●</span>
+              <span id="shop-gold">0</span>
+            </div>
+          </div>
+
+          <!-- Animated Pixel Shopkeeper Behind Counter + Dynamic Speech Bubble -->
+          <div class="shop-merchant-scene">
+            <div class="shopkeeper-frame">
+              <canvas id="shopkeeper-canvas" class="shopkeeper-canvas" width="56" height="38"></canvas>
+            </div>
+            <div class="shop-speech-bubble" role="status" aria-live="polite">
+              <span id="shop-speech-text">Willkommen! Lust auf ein frisches Rubbellos?</span>
+            </div>
+          </div>
+
+          <!-- Clean 2-Tab Bar: RUBBELLOSE (default) | UPGRADES -->
+          <div class="shop-tabs" role="tablist">
+            <button id="btn-shop-tab-scratch" class="btn btn-secondary btn-shop-tab is-active" type="button" role="tab" aria-selected="true">
+              RUBBELLOSE
+            </button>
+            <button id="btn-shop-tab-upgrades" class="btn btn-secondary btn-shop-tab" type="button" role="tab" aria-selected="false">
+              UPGRADES
+            </button>
+          </div>
+
+          <!-- Tab 1: Mystery Scratch-Off Tickets -->
+          <div id="shop-panel-scratch" class="shop-scroll shop-panel">
+            <div id="scratch-tickets-list" class="ticket-list">
+              <!-- Silver & Gold Scratch-Off tickets populated by ui.js -->
+            </div>
+          </div>
+
+          <!-- Tab 2: Tactile Pixel Upgrade Modules -->
+          <div id="shop-panel-upgrades" class="shop-scroll shop-panel hidden">
+            <div class="shop-section">
+              <h3 id="shop-tactics-title" class="section-title">Spezial-Module</h3>
+              <div id="tactical-unlocks-list" class="upgrade-list">
+                <!-- Populated by ui.js -->
+              </div>
+            </div>
+
+            <div class="shop-section">
+              <h3 id="shop-base-title" class="section-title">Basis-Module</h3>
+              <div id="permanent-upgrades-list" class="upgrade-list">
+                <!-- Populated by ui.js -->
+              </div>
+            </div>
+          </div>
+
+          <button id="btn-shop-back" class="btn btn-secondary btn-block" type="button">
+            ZURÜCK
+          </button>
+        </div>
+      </div>
+
+      <!-- Physical Scratch-Off Card Overlay -->
+      <div id="scratch-overlay" class="overlay overlay--modal hidden" role="dialog" aria-modal="true">
+        <div class="scratch-modal-shell">
+          <div class="scratch-header">
+            <h2 id="scratch-title" class="scratch-title">MYSTERY-RUBBELLOS</h2>
+            <p id="scratch-hint" class="scratch-hint">Freirubbeln!</p>
+          </div>
+
+          <div class="scratch-card-frame">
+            <div id="scratch-revealed-card" class="scratch-revealed-card">
+              <!-- Full-size TCG card underneath foil -->
+            </div>
+            <canvas id="scratch-foil-canvas" class="scratch-foil-canvas" width="52" height="68"></canvas>
+            <canvas id="scratch-fx-canvas" class="scratch-fx-canvas" width="232" height="304"></canvas>
+          </div>
+
+          <button id="btn-scratch-reveal-all" class="btn-scratch-skip hidden" type="button">
+            Alle aufdecken
+          </button>
+
+          <div id="scratch-unlocked-banner" class="scratch-unlocked-banner hidden">
+            AB SOFORT IN RUNS VERFÜGBAR!
+          </div>
+
+          <button id="btn-scratch-collect" class="btn btn-primary btn-block hidden" type="button">
+            EINSTECKEN
+          </button>
+        </div>
+      </div>
+
+      <!-- Boss Signature Card Unlock Celebration Pop-Up -->
+      <div id="boss-unlock-overlay" class="overlay overlay--modal hidden" role="dialog" aria-modal="true">
+        <div class="inspect-modal-shell boss-unlock-shell">
+          <span id="boss-unlock-title" class="boss-unlock-badge">BOSS-KARTE FREIGESCHALTET!</span>
+          <div id="boss-unlock-card-stage" class="card-inspect-stage">
+            <!-- Legendary Boss Holographic Card populated by ui.js -->
+          </div>
+          <div id="boss-unlock-note" class="scratch-unlocked-banner">
+            AB SOFORT IN RUNS VERFÜGBAR!
+          </div>
+          <button id="btn-boss-unlock-continue" class="btn btn-primary btn-block" type="button">
+            WEITER
+          </button>
+        </div>
+      </div>
+
+      <!-- Dedicated Settings Overlay (Main 3 Categories + Audio Manager + Language) -->
+      <div id="settings-overlay" class="overlay overlay--solid hidden">
+        <div class="card card--settings">
+          <!-- Sub-View 1: Settings Main (AUDIO / SPRACHE / ZURÜCKSETZEN) -->
+          <div id="settings-view-main" class="settings-view">
+            <div class="screen-header">
+              <h2 id="settings-title" class="overlay-title">EINSTELLUNGEN</h2>
+            </div>
+
+            <nav class="settings-nav" aria-label="Einstellungen">
+              <button id="btn-settings-audio" class="btn btn-secondary btn-block btn-lg" type="button">
+                AUDIO
+              </button>
+              <button id="btn-settings-lang" class="btn btn-secondary btn-block btn-lg" type="button">
+                SPRACHE
+              </button>
+              <button id="btn-settings-reset" class="btn btn-secondary btn-block btn-lg" type="button">
+                ZURÜCKSETZEN
+              </button>
+            </nav>
+
+            <div id="settings-reset-status" class="settings-reset-status hidden" role="status" aria-live="polite">
+              ✓ Fortschritt zurückgesetzt
+            </div>
+
+            <button id="btn-settings-back" class="btn btn-secondary btn-block" type="button">
+              ZURÜCK
+            </button>
+          </div>
+
+          <!-- Sub-View 2: Audio Manager (Master Toggle + 3 Retro-LCD Pixel Sliders) -->
+          <div id="settings-view-audio" class="settings-view hidden">
+            <div class="screen-header">
+              <h2 id="settings-audio-title" class="overlay-title">AUDIO-MANAGER</h2>
+            </div>
+
+            <div class="settings-row">
+              <span id="settings-sound-label" class="settings-label">SOUND</span>
+              <button id="btn-toggle-sound" class="btn btn-secondary btn-sm btn-sound-toggle" type="button">
+                [ AN ]
+              </button>
+            </div>
+
+            <div id="audio-sliders-list" class="audio-sliders-list">
+              <div class="audio-slider-row">
+                <div class="audio-slider-head">
+                  <label id="label-master-vol" class="audio-slider-label" for="slider-master">GESAMTLAUTSTÄRKE</label>
+                  <span id="val-master" class="audio-slider-value">100%</span>
+                </div>
+                <input id="slider-master" class="lcd-slider" type="range" min="0" max="100" step="5" value="100" />
+              </div>
+
+              <div class="audio-slider-row">
+                <div class="audio-slider-head">
+                  <label id="label-music-vol" class="audio-slider-label" for="slider-music">MUSIK</label>
+                  <span id="val-music" class="audio-slider-value">100%</span>
+                </div>
+                <input id="slider-music" class="lcd-slider" type="range" min="0" max="100" step="5" value="100" />
+              </div>
+
+              <div class="audio-slider-row">
+                <div class="audio-slider-head">
+                  <label id="label-sfx-vol" class="audio-slider-label" for="slider-sfx">SOUNDS</label>
+                  <span id="val-sfx" class="audio-slider-value">100%</span>
+                </div>
+                <input id="slider-sfx" class="lcd-slider" type="range" min="0" max="100" step="5" value="100" />
+              </div>
+            </div>
+
+            <button id="btn-audio-back" class="btn btn-secondary btn-block" type="button">
+              ZURÜCK
+            </button>
+          </div>
+
+          <!-- Sub-View 3: Language Selection (7 Languages) -->
+          <div id="settings-view-lang" class="settings-view hidden">
+            <div class="screen-header">
+              <h2 id="settings-lang-title" class="overlay-title">SPRACHE</h2>
+            </div>
+
+            <div id="settings-lang-list" class="lang-list settings-lang-list">
+              <!-- 7 language buttons populated by ui.js -->
+            </div>
+
+            <button id="btn-lang-back" class="btn btn-secondary btn-block" type="button">
+              ZURÜCK
+            </button>
           </div>
         </div>
       </div>
 
-      <!-- Game Over Overlay -->
-      <div id="gameover-overlay" class="overlay overlay--transparent hidden">
-        <div class="gameover-content">
-          <h2 class="gameover-title">GAME OVER</h2>
-          <div class="card card--gameover">
-            <div class="stats-row">
-              <div class="stat-box">
-                <span class="stat-label">ERREICHTE WELLE</span>
-                <span id="go-wave" class="stat-value">1</span>
-              </div>
-              <div class="stat-box">
-                <span class="stat-label">RUN-GOLD</span>
-                <span id="go-run-gold" class="stat-value stat-value--gold">+0</span>
-              </div>
-            </div>
-            <p class="go-total-gold">
-              Gesamt-Gold: <strong id="go-total-gold">0</strong>
-            </p>
-            <div class="gameover-actions">
-              <button id="btn-retry-run" class="btn btn-primary btn-block" type="button">
-                Nochmal spielen
+      <!-- Progress Reset Confirmation Pop-Up Modal -->
+      <div id="reset-confirm-overlay" class="overlay overlay--modal hidden" role="dialog" aria-modal="true" aria-labelledby="reset-confirm-title">
+        <div class="card card--confirm">
+          <h2 id="reset-confirm-title" class="overlay-title">FORTSCHRITT LÖSCHEN?</h2>
+          <p id="reset-confirm-warning" class="confirm-warning">
+            Gold, alle Shop-Upgrades und dein Rekord werden dauerhaft gelöscht. Sprache &amp; Audio bleiben erhalten.
+          </p>
+          <div class="confirm-actions">
+            <button id="btn-reset-no" class="btn btn-secondary" type="button">NEIN</button>
+            <button id="btn-reset-yes" class="btn btn-danger" type="button">JA</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- In-Game Pause Overlay -->
+      <div id="pause-overlay" class="overlay hidden">
+        <div class="card card--pause">
+          <h2 id="pause-title" class="overlay-title">PAUSE</h2>
+          <div class="pause-actions">
+            <button id="btn-pause-resume" class="btn btn-primary btn-block" type="button">
+              FORTSETZEN
+            </button>
+            <button id="btn-pause-deck" class="btn btn-secondary btn-block" type="button">
+              AKTIVER RUN
+            </button>
+            <button id="btn-pause-restart" class="btn btn-secondary btn-block" type="button">
+              NEUSTART
+            </button>
+            <button id="btn-pause-menu" class="btn btn-secondary btn-block" type="button">
+              HAUPTMENÜ
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Run Deck & Stats Overview Overlay -->
+      <div id="run-deck-overlay" class="overlay overlay--solid hidden" role="dialog" aria-modal="true">
+        <div class="card card--run-deck">
+          <div class="screen-header">
+            <h2 id="run-deck-title" class="overlay-title">AKTIVER RUN</h2>
+            <span id="run-deck-wave-pill" class="album-progress-pill">WELLE 1</span>
+          </div>
+
+          <div id="run-deck-stats" class="run-deck-stats">
+            <!-- Live run multipliers populated by ui.js -->
+          </div>
+
+          <div id="run-deck-sets" class="run-deck-sets">
+            <!-- 5 thematic 3-card Set-Bonuses populated by ui.js -->
+          </div>
+
+          <div id="run-deck-cards" class="album-grid run-deck-grid">
+            <!-- Mini collected cards & curses populated by ui.js -->
+          </div>
+          <p id="run-deck-empty" class="run-deck-empty hidden">Noch keine Karten in diesem Run.</p>
+
+          <button id="btn-run-deck-back" class="btn btn-secondary btn-block" type="button">
+            ZURÜCK
+          </button>
+        </div>
+      </div>
+
+      <!-- Between-Wave Interactive Trading Card Hand Overlay -->
+      <div id="upgrade-overlay" class="overlay hidden">
+        <div class="hand-overlay-shell">
+          <div class="card hand-header-box">
+            <span id="upgrade-wave-cleared" class="badge">Welle 1 geschafft!</span>
+            <h2 id="upgrade-title" class="overlay-title">Wähle ein Upgrade</h2>
+            <p id="upgrade-gold-earned" class="gold-earned">+15 Gold erhalten</p>
+          </div>
+
+          <div id="run-upgrade-choices" class="card-hand-stage">
+            <!-- 2 or 3 fanned Retro-LCD trading cards populated by ui.js -->
+          </div>
+
+          <div class="hand-decision-bar">
+            <div id="hand-tap-hint" class="hand-tap-hint">Tippe eine Karte zum Prüfen</div>
+            <button id="btn-confirm-card" class="btn btn-primary btn-block hidden" type="button">
+              KARTE WÄHLEN
+            </button>
+            <div class="upgrade-actions">
+              <button id="btn-reroll-upgrades" class="btn btn-secondary btn-sm hidden" type="button">
+                ↻ Reroll (1/1)
               </button>
-              <button id="btn-open-shop" class="btn btn-secondary btn-block" type="button">
-                Shop &amp; Menü
+              <button id="btn-skip-upgrade" class="btn btn-secondary btn-sm" type="button">
+                Überspringen
               </button>
             </div>
           </div>
         </div>
       </div>
+
+      <!-- Greed Curse Card Overlay (Single Inverted Retro-LCD Curse Card) -->
+      <div id="curse-overlay" class="overlay hidden">
+        <div class="hand-overlay-shell hand-overlay-shell--curse">
+          <div class="card hand-header-box hand-header-box--curse">
+            <span id="curse-wave-cleared" class="badge badge--curse">Gier-Fluch · Welle 5</span>
+            <h2 id="curse-title" class="overlay-title">Pakt der Gier</h2>
+            <p id="curse-gold-earned" class="gold-earned">+38 Gold erhalten</p>
+          </div>
+
+          <div id="curse-card-slot" class="curse-card-stage">
+            <!-- Single full-size Curse TCG card populated by ui.js -->
+          </div>
+
+          <div class="hand-decision-bar">
+            <div class="upgrade-actions">
+              <button id="btn-accept-curse" class="btn btn-curse btn-sm" type="button">
+                Fluch annehmen
+              </button>
+              <button id="btn-skip-curse" class="btn btn-secondary btn-sm" type="button">
+                Überspringen
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay (Exact 2 buttons: NEUSTART & MENÜ) -->
+      <div id="gameover-overlay" class="overlay overlay--transparent hidden">
+        <div class="gameover-content">
+          <h2 id="gameover-title" class="gameover-title">GAME OVER</h2>
+          <div class="card card--gameover">
+            <div class="stats-row">
+              <div class="stat-box">
+                <span id="go-wave-label" class="stat-label">ERREICHTE WELLE</span>
+                <span id="go-wave" class="stat-value">1</span>
+              </div>
+              <div class="stat-box">
+                <span id="go-run-gold-label" class="stat-label">RUN-GOLD</span>
+                <span id="go-run-gold" class="stat-value">+0</span>
+              </div>
+            </div>
+            <div class="go-recap-row">
+              <div class="go-recap-box">
+                <span id="go-kills-label" class="go-recap-label">BESIEGT</span>
+                <span id="go-kills" class="go-recap-val">0</span>
+              </div>
+              <div class="go-recap-box">
+                <span id="go-fav-label" class="go-recap-label">FAVORIT</span>
+                <span class="go-fav-row">
+                  <canvas id="go-fav-icon" class="go-fav-canvas" width="14" height="14" aria-hidden="true"></canvas>
+                  <span id="go-fav-stroke" class="go-recap-val">Mauer</span>
+                </span>
+              </div>
+              <div class="go-recap-box">
+                <span id="go-cards-label" class="go-recap-label">KARTEN</span>
+                <span id="go-cards-count" class="go-recap-val">0</span>
+              </div>
+            </div>
+            <p class="go-total-gold">
+              <span id="go-total-gold-label">Gesamt-Gold:</span>
+              <strong id="go-total-gold">0</strong>
+            </p>
+            <div class="gameover-actions">
+              <button id="btn-retry-run" class="btn btn-primary btn-block" type="button">
+                NEUSTART
+              </button>
+              <button id="btn-gameover-menu" class="btn btn-secondary btn-block" type="button">
+                MENÜ
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Animated Full-Stage Pixelation Transition Canvas -->
+      <canvas id="transition-canvas" class="transition-canvas hidden" aria-hidden="true"></canvas>
     </section>
   </main>
 

@@ -1,14 +1,28 @@
 :root {
-  --bg-desktop: #171916;
-  --field-bg: #9aa392;
-  --field-border: #1e211c;
-  --ink-dark: #1d201b;
-  --ink-muted: #545b51;
-  --heart-red: #df2929;
-  --gold: #d99b1e;
-  --gold-bg: #fff6dc;
-  --surface: rgba(250, 251, 248, 0.95);
-  --font-main: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* 4-Color Pocket-LCD / Game Boy Palette (Muted, eye-friendly) */
+  --lcd-lightest: #a8b896;
+  --lcd-light: #879978;
+  --lcd-dark: #384830;
+  --lcd-darkest: #162014;
+  --lcd-highlight: #bfcfad;
+
+  /* Desktop neutral dark bezel around 9:16 LCD screen */
+  --bg-desktop: #121711;
+
+  /* Retro gameplay accent colors (Option B: Heart & Elements only) */
+  --accent-heart: #c92a2a;
+  --accent-shield: #2488b8;
+  --accent-rare: #2c5b8f;
+  --accent-epic: #722b94;
+  --accent-curse: #8f1d1d;
+
+  /* Crisp Pixel Fonts (Press Start 2P covers Latin + Cyrillic; DotGothic16 covers Japanese) */
+  --font-pixel: "Press Start 2P", "DotGothic16", "Courier New", monospace;
+  --font-jp: "DotGothic16", "Press Start 2P", monospace;
+}
+
+html[lang="ja"] {
+  --font-pixel: "DotGothic16", "Press Start 2P", monospace;
 }
 
 *,
@@ -27,10 +41,13 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
   background-color: var(--bg-desktop);
-  color: var(--ink-dark);
-  font-family: var(--font-main);
+  color: var(--lcd-darkest);
+  font-family: var(--font-pixel);
   user-select: none;
   -webkit-user-select: none;
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: grayscale;
+  image-rendering: pixelated;
 }
 
 .app-shell {
@@ -43,7 +60,7 @@ body {
   background-color: var(--bg-desktop);
 }
 
-/* Desktop: centered 9:16 stage on dark neutral backdrop, all UI inside */
+/* Desktop: centered 9:16 Retro-LCD screen with hard dark bezel, all UI inside */
 .stage-frame {
   position: relative;
   aspect-ratio: 9 / 16;
@@ -51,10 +68,11 @@ body {
   max-height: 880px;
   max-width: min(100%, calc((100dvh - 28px) * 9 / 16));
   width: auto;
-  background: var(--field-bg);
-  border-radius: 24px;
+  background: var(--lcd-lightest);
+  border: 4px solid var(--lcd-darkest);
+  border-radius: 0;
   overflow: hidden;
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 4px var(--lcd-dark), 8px 8px 0 0 #090d08;
 }
 
 /* Mobile: 100% edge-to-edge fullscreen viewport, no border, no radius */
@@ -62,7 +80,7 @@ body {
   html,
   body,
   .app-shell {
-    background-color: var(--field-bg);
+    background-color: var(--lcd-lightest);
   }
 
   .app-shell {
@@ -92,9 +110,44 @@ body {
 }
 
 .stage-frame.phase-wave #game-canvas,
+.stage-frame.phase-lang #game-canvas,
 .stage-frame.phase-menu #game-canvas,
-.stage-frame.phase-gameover #game-canvas {
+.stage-frame.phase-album #game-canvas,
+.stage-frame.phase-shop #game-canvas,
+.stage-frame.phase-settings #game-canvas,
+.stage-frame.phase-upgrade #game-canvas,
+.stage-frame.phase-curse #game-canvas,
+.stage-frame.phase-gameover #game-canvas,
+.stage-frame.is-paused #game-canvas {
   cursor: default;
+}
+
+.stage-frame.phase-wave.is-live-build:not(.is-paused) #game-canvas {
+  cursor: crosshair;
+}
+
+/* Subtle Pocket-LCD Dot-Matrix Pixel Raster Overlay */
+.lcd-dot-matrix {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 42;
+  background-image:
+    linear-gradient(rgba(22, 32, 20, 0.065) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(22, 32, 20, 0.065) 1px, transparent 1px);
+  background-size: 3px 3px;
+}
+
+/* Animated Pixelation Transition Canvas */
+.transition-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 50;
+  pointer-events: auto;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 /* Utilities */
@@ -102,12 +155,14 @@ body {
   display: none !important;
 }
 
-/* Top HUD Overlay inside playfield (center stays open for top spawn arrow) */
+/* ============================================================================
+   Top HUD Overlay (Strictly 4-Color LCD, Center Open for Top Spawn Arrow)
+   ============================================================================ */
 .hud {
   position: absolute;
-  top: calc(10px + env(safe-area-inset-top, 0px));
-  left: calc(10px + env(safe-area-inset-left, 0px));
-  right: calc(10px + env(safe-area-inset-right, 0px));
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  right: calc(8px + env(safe-area-inset-right, 0px));
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -122,24 +177,67 @@ body {
   gap: 5px;
 }
 
+.btn-hud-pause {
+  pointer-events: auto;
+  appearance: none;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  line-height: 1;
+  color: var(--lcd-darkest);
+  background: var(--lcd-lightest);
+  border: 2px solid var(--lcd-darkest);
+  border-radius: 0;
+  box-shadow:
+    inset 1px 1px 0 var(--lcd-highlight),
+    inset -1px -1px 0 var(--lcd-light),
+    2px 2px 0 var(--lcd-darkest);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+}
+
+.btn-hud-pause:active {
+  transform: translate(2px, 2px);
+  box-shadow:
+    inset 1px 1px 0 var(--lcd-light),
+    inset -1px -1px 0 var(--lcd-highlight),
+    0 0 0 var(--lcd-darkest);
+}
+
 .hud-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 9px;
-  background: rgba(250, 251, 248, 0.84);
-  border: 1.5px solid rgba(30, 33, 28, 0.24);
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 800;
-  color: var(--ink-dark);
-  backdrop-filter: blur(4px);
+  padding: 4px 6px;
+  background: var(--lcd-lightest);
+  border: 2px solid var(--lcd-darkest);
+  border-radius: 0;
+  box-shadow:
+    inset 0 0 0 1px var(--lcd-highlight),
+    inset 0 0 0 2px var(--lcd-light),
+    2px 2px 0 var(--lcd-darkest);
+  font-size: 8.5px;
+  line-height: 1.1;
+  color: var(--lcd-darkest);
+}
+
+html[lang="ja"] .hud-pill {
+  font-size: 11px;
+  padding: 3px 6px;
 }
 
 .hud-label {
-  font-size: 9.5px;
-  letter-spacing: 0.05em;
-  color: var(--ink-muted);
+  font-size: 7.5px;
+  color: var(--lcd-dark);
+}
+
+html[lang="ja"] .hud-label {
+  font-size: 10px;
 }
 
 .hud-value {
@@ -147,29 +245,123 @@ body {
 }
 
 .hud-pill--heart .hud-icon {
-  color: var(--heart-red);
-  font-size: 12px;
+  color: var(--accent-heart);
+  font-size: 10px;
   line-height: 1;
 }
 
 .hud-shield {
-  color: #0284c7;
-  font-weight: 900;
+  color: var(--accent-shield);
   margin-left: 2px;
 }
 
 .hud-icon--gold {
-  color: var(--gold);
-  font-size: 11px;
+  color: var(--lcd-darkest);
+  font-size: 9px;
   line-height: 1;
+}
+
+/* Top HUD Boss HP Bar (Sharp LCD Box) */
+.boss-hud {
+  position: absolute;
+  top: calc(40px + env(safe-area-inset-top, 0px));
+  left: 10px;
+  right: 10px;
+  padding: 5px 8px 6px;
+  border-radius: 0;
+  background: var(--lcd-darkest);
+  border: 2px solid var(--lcd-darkest);
+  box-shadow: 3px 3px 0 var(--lcd-dark);
+  pointer-events: none;
+  z-index: 12;
+}
+
+.boss-hud-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.boss-hud-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.boss-hud-icon {
+  width: 14px;
+  height: 14px;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  flex-shrink: 0;
+}
+
+.boss-hud-name {
+  font-size: 8px;
+  line-height: 1.2;
+  text-transform: uppercase;
+  color: var(--lcd-lightest);
+}
+
+.boss-hud-hp {
+  font-size: 8px;
+  font-variant-numeric: tabular-nums;
+  color: var(--lcd-light);
+}
+
+html[lang="ja"] .boss-hud-name,
+html[lang="ja"] .boss-hud-hp {
+  font-size: 11px;
+}
+
+.boss-hud-track {
+  position: relative;
+  width: 100%;
+  height: 10px;
+  background: #222e1d;
+  border: 2px solid var(--lcd-light);
+  overflow: hidden;
+}
+
+.boss-hud-trail {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  background: #e6f2d0;
+  transition: width 0.45s steps(8) 0.14s;
+}
+
+.boss-hud-fill {
+  position: relative;
+  height: 100%;
+  width: 100%;
+  background: var(--accent-heart);
+  transition: width 0.06s linear;
+}
+
+.boss-hud-segments {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent 0,
+    transparent calc(10% - 1.5px),
+    rgba(22, 32, 20, 0.72) calc(10% - 1.5px),
+    rgba(22, 32, 20, 0.72) 10%
+  );
 }
 
 /* Build Phase Wave Preview (Enemy Types + Dynamic Events) */
 .wave-preview {
   position: absolute;
-  top: calc(50px + env(safe-area-inset-top, 0px));
-  left: 12px;
-  right: 12px;
+  top: calc(44px + env(safe-area-inset-top, 0px));
+  left: 10px;
+  right: 10px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -181,31 +373,34 @@ body {
 .wave-event-banner {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  color: #ffffff;
-  background: rgba(29, 32, 27, 0.82);
-  border: 1.5px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
+  justify-content: center;
+  text-align: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 0;
+  font-size: 7.5px;
+  line-height: 1.35;
+  color: var(--lcd-lightest);
+  background: var(--lcd-darkest);
+  border: 2px solid var(--lcd-darkest);
+  box-shadow: 2px 2px 0 var(--lcd-dark);
+  max-width: 100%;
 }
 
-.wave-event-banner--fog {
-  background: rgba(58, 69, 77, 0.9);
-  border-color: rgba(215, 232, 240, 0.45);
-}
-
-.wave-event-banner--horde {
-  background: rgba(158, 42, 24, 0.92);
-  border-color: rgba(255, 190, 120, 0.55);
+html[lang="ja"] .wave-event-banner {
+  font-size: 10.5px;
 }
 
 .wave-event-banner--boss {
-  background: rgba(145, 16, 52, 0.94);
-  border-color: rgba(255, 173, 194, 0.55);
+  background: #6b1528;
+  border-color: var(--lcd-darkest);
+  color: #f6e7d8;
+}
+
+.wave-event-banner--wall_legacy {
+  background: var(--lcd-dark);
+  border-color: var(--lcd-darkest);
+  color: var(--lcd-lightest);
 }
 
 .wave-enemy-chips {
@@ -219,45 +414,112 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: rgba(250, 251, 248, 0.78);
-  border: 1px solid rgba(30, 33, 28, 0.2);
+  padding: 3px 6px;
+  border-radius: 0;
+  background: var(--lcd-lightest);
+  border: 2px solid var(--lcd-darkest);
+  box-shadow: 2px 2px 0 var(--lcd-dark);
+  font-size: 7px;
+  line-height: 1.1;
+  color: var(--lcd-darkest);
+}
+
+html[lang="ja"] .enemy-chip {
   font-size: 10px;
-  font-weight: 800;
-  color: var(--ink-dark);
+}
+
+.enemy-chip--curse {
+  background: var(--lcd-darkest);
+  border-color: var(--accent-curse);
+  color: var(--lcd-lightest);
 }
 
 .enemy-chip-swatch {
   width: 7px;
   height: 7px;
   display: inline-block;
-  border: 1px solid rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--lcd-darkest);
   flex-shrink: 0;
+}
+
+.enemy-chip--icon {
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 2px 5px 2px 3px;
+  gap: 3px;
+  font-family: inherit;
+  transition: transform 0.05s steps(1);
+}
+
+.enemy-chip--special {
+  background: #bfcfad;
+}
+
+.enemy-chip--icon.is-selected {
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  box-shadow: 0 0 0 var(--lcd-dark);
+  transform: translate(1px, 1px);
+}
+
+.enemy-icon-canvas {
+  width: 14px;
+  height: 14px;
+  display: block;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+
+.enemy-chip-count {
+  font-size: 6.5px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.wave-preview-tooltip {
+  max-width: 92%;
+  padding: 4px 7px;
+  background: var(--lcd-darkest);
+  border: 2px solid var(--lcd-dark);
+  box-shadow: 2px 2px 0 rgba(22, 32, 20, 0.45);
+  color: var(--lcd-lightest);
+  font-size: 6.5px;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+}
+
+html[lang="ja"] .wave-preview-tooltip {
+  font-size: 9.5px;
 }
 
 /* Build Phase Hint */
 .build-hint {
   position: absolute;
-  top: calc(78px + env(safe-area-inset-top, 0px));
+  top: calc(74px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: rgba(29, 32, 27, 0.62);
-  color: #f7f8f5;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
+  padding: 5px 8px;
+  border-radius: 0;
+  background: var(--lcd-darkest);
+  border: 2px solid var(--lcd-dark);
+  color: var(--lcd-lightest);
+  font-size: 7.5px;
+  line-height: 1.35;
+  text-align: center;
+  max-width: 88%;
   pointer-events: none;
   z-index: 11;
-  transition: opacity 0.25s ease;
 }
 
-/* 4-Slot Pixel Stroke Palette (right edge, directly below ink bar & above Start button) */
+html[lang="ja"] .build-hint {
+  font-size: 10.5px;
+}
+
+/* 4-Slot Pixel Stroke Palette (right edge, crisp square switches + highlight) */
 .stroke-palette {
   position: absolute;
-  right: calc(10px + env(safe-area-inset-right, 0px));
+  right: calc(8px + env(safe-area-inset-right, 0px));
   bottom: calc(58px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
@@ -272,39 +534,78 @@ body {
   width: 34px;
   height: 34px;
   padding: 0;
-  border: 2px solid var(--field-border);
-  border-radius: 6px;
-  background: rgba(29, 32, 27, 0.85);
+  border: 2px solid var(--lcd-darkest);
+  border-radius: 0;
+  background: var(--lcd-light);
+  box-shadow: 3px 3px 0 var(--lcd-darkest);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  box-shadow: 0 3px 10px rgba(29, 32, 27, 0.25);
-  transition: transform 0.1s ease, box-shadow 0.12s ease;
   touch-action: manipulation;
 }
 
 .palette-slot:active {
-  transform: scale(0.92);
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 var(--lcd-darkest);
 }
 
 .palette-slot.is-active {
-  border-color: #ffffff;
-  box-shadow: 0 0 0 2px var(--field-border), 0 4px 12px rgba(0, 0, 0, 0.32);
-  transform: scale(1.06);
+  background: var(--lcd-darkest);
+  border-color: var(--lcd-darkest);
+  box-shadow: 0 0 0 2px var(--lcd-lightest), 0 0 0 4px var(--lcd-darkest);
+  transform: translate(-1px, -1px);
 }
 
 .palette-slot.is-empty {
-  opacity: 0.55;
+  opacity: 0.45;
 }
 
 .palette-swatch {
-  width: 18px;
-  height: 18px;
-  border: 1.5px solid rgba(0, 0, 0, 0.45);
-  margin-bottom: 3px;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--lcd-darkest);
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(22, 32, 20, 0.35);
+}
+
+.palette-icon-canvas {
+  width: 16px;
+  height: 16px;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.palette-slot.is-active .palette-swatch {
+  box-shadow: 0 0 0 1px var(--lcd-lightest);
+}
+
+.palette-tooltip {
+  position: absolute;
+  right: calc(48px + env(safe-area-inset-right, 0px));
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  max-width: calc(100% - 62px);
+  padding: 5px 8px;
+  background: var(--lcd-darkest);
+  border: 2px solid var(--lcd-light);
+  box-shadow: 2px 2px 0 rgba(22, 32, 20, 0.55);
+  color: var(--lcd-lightest);
+  font-size: 6.5px;
+  line-height: 1.45;
+  text-align: right;
+  pointer-events: none;
+  z-index: 16;
+}
+
+html[lang="ja"] .palette-tooltip {
+  font-size: 9.5px;
 }
 
 .palette-tank-track {
@@ -313,25 +614,25 @@ body {
   right: 2px;
   bottom: 2px;
   height: 4px;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--lcd-darkest);
 }
 
 .palette-tank-fill {
   height: 100%;
   width: 100%;
-  background: #ffffff;
+  background: var(--lcd-lightest);
 }
 
-/* Bottom Build Controls Overlay inside playfield (left & right of heart) */
+/* Bottom Build Controls Overlay (Left & Right of Heart) */
 .build-controls {
   position: absolute;
-  left: calc(10px + env(safe-area-inset-left, 0px));
-  right: calc(10px + env(safe-area-inset-right, 0px));
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  right: calc(8px + env(safe-area-inset-right, 0px));
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   pointer-events: none;
   z-index: 12;
 }
@@ -340,91 +641,649 @@ body {
   pointer-events: auto;
 }
 
+/* Long-press 0.55s Hold-to-Clear progress fill on Undo button */
+.btn-hold-reset {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-hold-reset > :not(.btn-hold-fill) {
+  position: relative;
+  z-index: 1;
+}
+
+.btn-hold-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0%;
+  background: rgba(201, 42, 42, 0.34);
+  pointer-events: none;
+  transition: none;
+}
+
+.btn-hold-reset.is-holding .btn-hold-fill {
+  width: 100%;
+  transition: width 0.55s linear;
+}
+
 .wave-status {
   position: absolute;
-  right: calc(12px + env(safe-area-inset-right, 0px));
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  right: calc(10px + env(safe-area-inset-right, 0px));
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 11px;
-  border-radius: 999px;
-  background: rgba(250, 251, 248, 0.82);
-  border: 1.5px solid rgba(30, 33, 28, 0.22);
-  font-size: 11.5px;
-  font-weight: 800;
-  color: var(--ink-dark);
-  font-variant-numeric: tabular-nums;
-  backdrop-filter: blur(4px);
   pointer-events: none;
   z-index: 12;
 }
 
+.wave-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 0;
+  background: var(--lcd-lightest);
+  border: 2px solid var(--lcd-darkest);
+  box-shadow: 2px 2px 0 var(--lcd-darkest);
+  font-size: 8px;
+  color: var(--lcd-darkest);
+  font-variant-numeric: tabular-nums;
+}
+
+html[lang="ja"] .wave-status-pill {
+  font-size: 11px;
+}
+
+.btn-wave-speed {
+  pointer-events: auto;
+  appearance: none;
+  padding: 5px 7px;
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  line-height: 1;
+  color: var(--lcd-darkest);
+  background: var(--lcd-lightest);
+  border: 2px solid var(--lcd-darkest);
+  border-radius: 0;
+  box-shadow:
+    inset 1px 1px 0 var(--lcd-highlight),
+    inset -1px -1px 0 var(--lcd-light),
+    2px 2px 0 var(--lcd-darkest);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.btn-wave-speed:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--lcd-darkest);
+}
+
+.btn-wave-speed.is-fast {
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  box-shadow:
+    inset 0 0 0 1px var(--lcd-light),
+    2px 2px 0 var(--lcd-dark);
+}
+
+/* Smooth translucent HUD fade while actively drawing so player sees behind UI */
+.hud,
+.boss-hud,
+.wave-preview,
+.build-hint,
+.stroke-palette,
+.build-controls,
+.wave-status,
+.palette-tooltip {
+  transition: opacity 0.12s ease;
+}
+
+.stage-frame.is-drawing .hud,
+.stage-frame.is-drawing .boss-hud,
+.stage-frame.is-drawing .wave-preview,
+.stage-frame.is-drawing .build-hint,
+.stage-frame.is-drawing .stroke-palette,
+.stage-frame.is-drawing .build-controls,
+.stage-frame.is-drawing .wave-status,
+.stage-frame.is-drawing .palette-tooltip {
+  opacity: 0.22;
+  pointer-events: none;
+}
+
+/* Active Run Deck & Stats Modal */
+.card--run-deck {
+  width: 100%;
+  max-width: 342px;
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.run-deck-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.run-deck-stat {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 7px;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
+  font-size: 6.5px;
+  color: var(--lcd-darkest);
+}
+
+html[lang="ja"] .run-deck-stat {
+  font-size: 9.5px;
+}
+
+.run-deck-stat-label {
+  color: var(--lcd-dark);
+}
+
+.run-deck-stat-val {
+  font-variant-numeric: tabular-nums;
+}
+
+.run-deck-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 310px;
+}
+
+.run-deck-count-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  padding: 2px 4px;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  border: 1px solid var(--lcd-lightest);
+  font-size: 6.5px;
+  line-height: 1;
+  z-index: 4;
+}
+
+.run-deck-empty {
+  margin: 18px 0;
+  text-align: center;
+  font-size: 7.5px;
+  line-height: 1.5;
+  color: var(--lcd-dark);
+}
+
+/* 5 Thematic 3-Card Set Bonuses inside Active Run Modal */
+.run-deck-sets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.run-set-chip {
+  flex: 1 1 46%;
+  padding: 4px 6px;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-dark);
+  color: var(--lcd-darkest);
+  font-size: 6px;
+  line-height: 1.3;
+}
+
+.run-set-chip.is-active {
+  flex: 1 1 100%;
+  background: var(--lcd-darkest);
+  border-color: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  box-shadow: 2px 2px 0 var(--lcd-dark);
+}
+
+.run-set-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+
+.run-set-prog {
+  font-variant-numeric: tabular-nums;
+}
+
+.run-set-desc {
+  margin-top: 3px;
+  color: #e6f2d0;
+  font-size: 5.8px;
+  line-height: 1.35;
+}
+
+html[lang="ja"] .run-set-chip {
+  font-size: 9px;
+}
+
+html[lang="ja"] .run-set-desc {
+  font-size: 8.5px;
+}
+
+/* Album 2-Tab Bar + Live-Animated Bestiary */
+.album-tabs {
+  margin-bottom: 2px;
+}
+
+.album-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.bestiary-scroll {
+  overflow-y: auto;
+  padding-right: 3px;
+}
+
+.bestiary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.bestiary-tile {
+  appearance: none;
+  padding: 6px 4px;
+  background: var(--lcd-lightest);
+  border: 2px solid var(--lcd-darkest);
+  box-shadow: 2px 2px 0 var(--lcd-darkest);
+  color: var(--lcd-darkest);
+  font-family: var(--font-pixel);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.bestiary-tile:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--lcd-darkest);
+}
+
+.bestiary-tile--boss {
+  background: #bfcfad;
+  border-color: #6b1528;
+}
+
+.bestiary-tile.is-unknown {
+  background: var(--lcd-dark);
+  color: var(--lcd-lightest);
+}
+
+.bestiary-sprite-frame {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
+}
+
+.bestiary-tile.is-unknown .bestiary-sprite-frame {
+  background: #273621;
+}
+
+.bestiary-sprite-canvas {
+  width: 36px;
+  height: 36px;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.bestiary-name {
+  font-size: 5.5px;
+  line-height: 1.25;
+  text-align: center;
+  word-break: break-word;
+}
+
+.bestiary-kills {
+  font-size: 5.5px;
+  color: var(--lcd-dark);
+  font-variant-numeric: tabular-nums;
+}
+
+.bestiary-tile.is-unknown .bestiary-kills {
+  color: var(--lcd-light);
+}
+
+html[lang="ja"] .bestiary-name,
+html[lang="ja"] .bestiary-kills {
+  font-size: 8.5px;
+}
+
+.bestiary-dossier {
+  width: 100%;
+  height: 356px;
+  padding: 14px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.bestiary-dossier--boss {
+  border-color: #6b1528;
+}
+
+/* Fixed exact square 160x160 Retro-LCD Stage Window with subtle dithered backdrop */
+.bestiary-dossier-stage {
+  width: 160px;
+  height: 160px;
+  flex-shrink: 0;
+  background-color: var(--lcd-lightest);
+  background-image:
+    radial-gradient(rgba(22, 32, 20, 0.11) 1px, transparent 0),
+    radial-gradient(rgba(255, 255, 255, 0.12) 1px, transparent 0);
+  background-size: 4px 4px;
+  background-position: 0 0, 2px 2px;
+  border: 3px solid var(--lcd-darkest);
+  box-shadow:
+    inset 0 0 0 2px var(--lcd-light),
+    inset 0 0 0 3px var(--lcd-dark),
+    3px 3px 0 var(--lcd-darkest);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.bestiary-dossier-canvas {
+  width: 160px;
+  height: 160px;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.bestiary-dossier-title {
+  width: 100%;
+  height: 30px;
+  margin: 0;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  line-height: 1.25;
+  overflow: hidden;
+}
+
+html[lang="ja"] .bestiary-dossier-title {
+  font-size: 14px;
+}
+
+.bestiary-dossier-desc {
+  width: 100%;
+  height: 68px;
+  margin: 0;
+  padding: 6px 8px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--lcd-highlight);
+  border: 2px solid var(--lcd-darkest);
+  font-size: 7px;
+  line-height: 1.48;
+  color: var(--lcd-darkest);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+html[lang="ja"] .bestiary-dossier-desc {
+  font-size: 10px;
+  line-height: 1.38;
+}
+
+.bestiary-stat-row {
+  width: 100%;
+  height: 28px;
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  font-size: 6.2px;
+}
+
+.bestiary-stat-row span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 3px;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+html[lang="ja"] .bestiary-stat-row {
+  font-size: 9px;
+}
+
+.enemy-chip--unknown {
+  background: var(--lcd-dark);
+  color: var(--lcd-lightest);
+}
+
+/* Game Over 3-Box Run Statistics Recap */
+.go-recap-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.go-recap-box {
+  padding: 5px 4px;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.go-recap-label {
+  font-size: 5.5px;
+  color: var(--lcd-dark);
+}
+
+.go-recap-val {
+  font-size: 7px;
+  color: var(--lcd-darkest);
+  font-variant-numeric: tabular-nums;
+}
+
+.go-fav-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.go-fav-canvas {
+  width: 14px;
+  height: 14px;
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+html[lang="ja"] .go-recap-label {
+  font-size: 8.5px;
+}
+
+html[lang="ja"] .go-recap-val {
+  font-size: 9.5px;
+}
+
+html[lang="ja"] .run-deck-empty {
+  font-size: 10.5px;
+}
+
+#card-inspect-overlay {
+  z-index: 45;
+}
+
 .wave-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ink-dark);
-  animation: pulseDot 1s ease-in-out infinite;
+  width: 6px;
+  height: 6px;
+  border-radius: 0;
+  background: var(--lcd-darkest);
+  animation: pulseDot 0.9s steps(2, end) infinite;
 }
 
 @keyframes pulseDot {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.45; transform: scale(0.8); }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
 }
 
-/* Buttons */
+/* ============================================================================
+   Mechanical Pixel Buttons (Pixel Bevel Depth + Hard Offset Shadow + Haptics)
+   ============================================================================ */
 .btn {
   appearance: none;
-  border: 2px solid var(--field-border);
-  border-radius: 14px;
-  padding: 10px 14px;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 700;
+  border: 3px solid var(--lcd-darkest);
+  border-radius: 0;
+  padding: 10px 12px;
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  line-height: 1.25;
+  letter-spacing: 0.03em;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   cursor: pointer;
-  transition: transform 0.1s ease, background-color 0.15s ease, opacity 0.15s ease;
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-highlight),
+    inset -2px -2px 0 var(--lcd-light),
+    4px 4px 0 var(--lcd-darkest);
   touch-action: manipulation;
+  transition: transform 0.04s steps(2, end), box-shadow 0.04s steps(2, end);
 }
 
-.btn-overlay {
-  padding: 9px 11px;
-  font-size: 11.5px;
-  border-radius: 13px;
-  gap: 5px;
-  box-shadow: 0 4px 14px rgba(29, 32, 27, 0.18);
+html[lang="ja"] .btn {
+  font-size: 13px;
+  padding: 9px 12px;
 }
 
 .btn:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: translate(4px, 4px);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-highlight),
+    0 0 0 var(--lcd-darkest);
 }
 
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+  box-shadow:
+    inset 1px 1px 0 var(--lcd-highlight),
+    inset -1px -1px 0 var(--lcd-light),
+    2px 2px 0 var(--lcd-dark);
 }
 
 .btn-primary {
-  background: var(--ink-dark);
-  color: #ffffff;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-dark),
+    inset -2px -2px 0 #090e08,
+    4px 4px 0 var(--lcd-darkest);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #2e332b;
+  background: var(--lcd-dark);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-darkest),
+    4px 4px 0 var(--lcd-darkest);
+}
+
+.btn-primary:active:not(:disabled) {
+  transform: translate(4px, 4px);
+  box-shadow:
+    inset 2px 2px 0 #090e08,
+    inset -2px -2px 0 var(--lcd-dark),
+    0 0 0 var(--lcd-darkest);
 }
 
 .btn-secondary {
-  background: rgba(250, 251, 248, 0.9);
-  color: var(--ink-dark);
-  backdrop-filter: blur(4px);
+  background: var(--lcd-lightest);
+  color: var(--lcd-darkest);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: #ffffff;
+  background: var(--lcd-highlight);
+}
+
+.btn-overlay {
+  padding: 8px 9px;
+  font-size: 8.5px;
+  border-width: 2px;
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-highlight),
+    inset -2px -2px 0 var(--lcd-light),
+    3px 3px 0 var(--lcd-darkest);
+}
+
+.btn-primary.btn-overlay {
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-dark),
+    inset -2px -2px 0 #090e08,
+    3px 3px 0 var(--lcd-darkest);
+}
+
+.btn-primary.btn-overlay:hover:not(:disabled) {
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-darkest),
+    3px 3px 0 var(--lcd-darkest);
+}
+
+html[lang="ja"] .btn-overlay {
+  font-size: 11.5px;
+  padding: 7px 9px;
+}
+
+.btn-overlay:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-highlight),
+    0 0 0 var(--lcd-darkest);
+}
+
+.btn-primary.btn-overlay:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow:
+    inset 2px 2px 0 #090e08,
+    inset -2px -2px 0 var(--lcd-dark),
+    0 0 0 var(--lcd-darkest);
 }
 
 .btn-block {
@@ -432,113 +1291,286 @@ body {
 }
 
 .btn-lg {
-  padding: 13px 18px;
+  padding: 13px 14px;
+  font-size: 11px;
+}
+
+html[lang="ja"] .btn-lg {
   font-size: 15px;
+  padding: 11px 14px;
+}
+
+.btn-sm {
+  padding: 8px 9px;
+  font-size: 8.5px;
+  border-width: 2px;
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-highlight),
+    inset -2px -2px 0 var(--lcd-light),
+    3px 3px 0 var(--lcd-darkest);
+}
+
+html[lang="ja"] .btn-sm {
+  font-size: 11.5px;
+}
+
+.btn-sm:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-highlight),
+    0 0 0 var(--lcd-darkest);
 }
 
 .btn-icon {
-  font-size: 12px;
+  font-size: 10px;
   line-height: 1;
 }
 
-/* Wave Banner (Matches Sketch 2) */
+/* Wave Banner */
 .wave-banner {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 16px;
   pointer-events: none;
   z-index: 15;
 }
 
 #wave-banner-text {
-  font-size: clamp(32px, 8vw, 44px);
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  color: #ffffff;
-  text-shadow: 0 3px 12px rgba(29, 32, 27, 0.35);
-  animation: wavePop 1.35s ease forwards;
+  font-size: clamp(18px, 5vw, 24px);
+  line-height: 1.3;
+  text-align: center;
+  letter-spacing: 0.06em;
+  color: var(--lcd-lightest);
+  background: var(--lcd-darkest);
+  border: 3px solid var(--lcd-lightest);
+  padding: 10px 14px;
+  box-shadow: 5px 5px 0 var(--lcd-dark);
+  animation: wavePop 1.35s steps(6, end) forwards;
+}
+
+html[lang="ja"] #wave-banner-text {
+  font-size: clamp(22px, 6vw, 28px);
 }
 
 @keyframes wavePop {
   0% {
     opacity: 0;
-    transform: scale(0.84);
+    transform: scale(0.86);
   }
-  20% {
+  18% {
     opacity: 1;
-    transform: scale(1.03);
+    transform: scale(1);
   }
-  75% {
+  78% {
     opacity: 1;
     transform: scale(1);
   }
   100% {
     opacity: 0;
-    transform: scale(1.06);
+    transform: scale(1.04);
   }
 }
 
-/* Overlays */
+/* ============================================================================
+   Overlays & Retro-LCD Panels (Zero Blur, Hard Pixel Borders & Shadows)
+   ============================================================================ */
 .overlay {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
-  background: rgba(29, 32, 27, 0.36);
-  backdrop-filter: blur(3px);
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  background: rgba(22, 32, 20, 0.52);
   z-index: 20;
 }
 
+.overlay--solid {
+  background: var(--lcd-lightest);
+}
+
 .overlay--transparent {
-  background: rgba(154, 163, 146, 0.2);
-  backdrop-filter: none;
+  background: rgba(168, 184, 150, 0.38);
 }
 
 .card {
+  position: relative;
   width: 100%;
-  background: var(--surface);
-  border: 2px solid var(--field-border);
-  border-radius: 20px;
-  padding: 18px 16px;
-  box-shadow: 0 14px 32px rgba(29, 32, 27, 0.22);
+  background-color: var(--lcd-lightest);
+  background-image:
+    linear-gradient(var(--lcd-darkest), var(--lcd-darkest)),
+    linear-gradient(var(--lcd-darkest), var(--lcd-darkest)),
+    linear-gradient(var(--lcd-darkest), var(--lcd-darkest)),
+    linear-gradient(var(--lcd-darkest), var(--lcd-darkest));
+  background-size: 3px 3px;
+  background-position:
+    6px 6px,
+    calc(100% - 6px) 6px,
+    6px calc(100% - 6px),
+    calc(100% - 6px) calc(100% - 6px);
+  background-repeat: no-repeat;
+  border: 3px solid var(--lcd-darkest);
+  border-radius: 0;
+  padding: 16px 14px;
+  box-shadow:
+    inset 0 0 0 2px var(--lcd-highlight),
+    inset 0 0 0 4px var(--lcd-dark),
+    5px 5px 0 var(--lcd-darkest);
 }
 
-.card--menu {
+.card--lang,
+.card--menu,
+.card--album,
+.card--shop,
+.card--settings {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  max-height: 96%;
+  overflow: hidden;
+}
+
+.card--pause {
+  max-width: 280px;
+  text-align: center;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  max-height: 94%;
-  overflow-y: auto;
 }
 
+.pause-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Language Selection List */
+.lang-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 2px 4px 4px 0;
+}
+
+.btn-lang {
+  font-family: "Press Start 2P", "DotGothic16", monospace;
+  font-size: 10.5px;
+  padding: 11px 12px;
+}
+
+.btn-lang--ja {
+  font-family: "DotGothic16", monospace;
+  font-size: 16px;
+  padding: 8px 12px;
+}
+
+/* Technical LCD Status Strip (Main Menu top bar) */
+.lcd-status-strip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 6px;
+  border-bottom: 2px solid var(--lcd-dark);
+  font-family: "Press Start 2P", monospace;
+  font-size: 7px;
+  letter-spacing: 0.08em;
+  color: var(--lcd-dark);
+}
+
+.lcd-status-item {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 5px;
+  background: var(--lcd-light);
+  border: 1px solid var(--lcd-darkest);
+  color: var(--lcd-darkest);
+}
+
+/* Main Menu Header & Pixel Heart Emblem */
 .menu-header {
   text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
 }
 
-.menu-heart-mark {
-  color: var(--heart-red);
-  font-size: 26px;
-  line-height: 1;
-  margin-bottom: 4px;
+.lcd-brand-bar {
+  font-size: 7px;
+  letter-spacing: 0.12em;
+  color: var(--lcd-lightest);
+  background: var(--lcd-darkest);
+  padding: 3px 8px;
+}
+
+/* Crisp CSS Pixel-Art Heart Emblem with periodic retro heartbeat */
+.pixel-heart-emblem {
+  width: 4px;
+  height: 4px;
+  margin: 6px 0 22px -28px;
+  background: transparent;
+  transform-origin: 20px 12px;
+  animation: pixelHeartbeat 2.4s steps(1, end) infinite;
+  box-shadow:
+    8px 0 0 var(--lcd-darkest), 12px 0 0 var(--lcd-darkest), 24px 0 0 var(--lcd-darkest), 28px 0 0 var(--lcd-darkest),
+    4px 4px 0 var(--lcd-darkest), 8px 4px 0 var(--accent-heart), 12px 4px 0 var(--accent-heart), 16px 4px 0 var(--lcd-darkest), 20px 4px 0 var(--lcd-darkest), 24px 4px 0 var(--accent-heart), 28px 4px 0 var(--accent-heart), 32px 4px 0 var(--lcd-darkest),
+    4px 8px 0 var(--lcd-darkest), 8px 8px 0 #ff9494, 12px 8px 0 var(--accent-heart), 16px 8px 0 var(--accent-heart), 20px 8px 0 var(--accent-heart), 24px 8px 0 var(--accent-heart), 28px 8px 0 var(--accent-heart), 32px 8px 0 var(--lcd-darkest),
+    8px 12px 0 var(--lcd-darkest), 12px 12px 0 var(--accent-heart), 16px 12px 0 var(--accent-heart), 20px 12px 0 var(--accent-heart), 24px 12px 0 var(--accent-heart), 28px 12px 0 var(--lcd-darkest),
+    12px 16px 0 var(--lcd-darkest), 16px 16px 0 var(--accent-heart), 20px 16px 0 var(--accent-heart), 24px 16px 0 var(--lcd-darkest),
+    16px 20px 0 var(--lcd-darkest), 20px 20px 0 var(--lcd-darkest);
+}
+
+@keyframes pixelHeartbeat {
+  0%, 72%, 100% {
+    transform: scale(1);
+  }
+  76% {
+    transform: scale(1.14);
+  }
+  81% {
+    transform: scale(1);
+  }
+  86% {
+    transform: scale(1.1);
+  }
+  92% {
+    transform: scale(1);
+  }
 }
 
 .game-title {
-  margin: 0;
-  font-size: 24px;
-  line-height: 1.05;
-  font-weight: 900;
+  margin: 2px 0 0;
+  font-family: "Press Start 2P", monospace;
+  font-size: 16px;
+  line-height: 1.45;
   letter-spacing: 0.04em;
-  color: var(--ink-dark);
+  color: var(--lcd-darkest);
+  text-shadow: 2px 2px 0 var(--lcd-light);
 }
 
 .menu-subtitle {
-  margin: 6px 0 0;
+  margin: 0;
+  font-size: 8px;
+  line-height: 1.45;
+  color: var(--lcd-dark);
+}
+
+html[lang="ja"] .menu-subtitle {
   font-size: 12px;
-  color: var(--ink-muted);
+}
+
+.menu-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 4px;
 }
 
 .stats-row {
@@ -548,40 +1580,96 @@ body {
 }
 
 .stat-box {
-  background: #edf0e8;
-  border: 1.5px solid rgba(30, 33, 28, 0.16);
-  border-radius: 12px;
-  padding: 8px 10px;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
+  border-radius: 0;
+  padding: 8px 6px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
 .stat-label {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--ink-muted);
+  font-size: 7px;
+  letter-spacing: 0.05em;
+  color: var(--lcd-dark);
+  text-align: center;
+}
+
+html[lang="ja"] .stat-label {
+  font-size: 10.5px;
 }
 
 .stat-value {
-  font-size: 16px;
-  font-weight: 800;
+  font-size: 11px;
+  color: var(--lcd-darkest);
   font-variant-numeric: tabular-nums;
 }
 
-.stat-value--gold {
-  color: #b57a08;
+html[lang="ja"] .stat-value {
+  font-size: 14px;
+}
+
+/* Shop & Settings Headers */
+.screen-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--lcd-darkest);
+}
+
+.shop-gold-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+html[lang="ja"] .shop-gold-pill {
+  font-size: 13px;
+}
+
+.shop-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 2px 4px 4px 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--lcd-darkest) var(--lcd-light);
+}
+
+.shop-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.shop-scroll::-webkit-scrollbar-track {
+  background: var(--lcd-light);
+}
+
+.shop-scroll::-webkit-scrollbar-thumb {
+  background: var(--lcd-darkest);
 }
 
 .section-title {
   margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 800;
+  font-size: 8px;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--ink-muted);
+  color: var(--lcd-dark);
+}
+
+html[lang="ja"] .section-title {
+  font-size: 11.5px;
 }
 
 .upgrade-list {
@@ -594,145 +1682,777 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 10px;
-  background: #ffffff;
-  border: 1.5px solid rgba(30, 33, 28, 0.18);
-  border-radius: 12px;
+  gap: 8px;
+  padding: 8px;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
+  border-radius: 0;
+}
+
+.shop-item--tactic {
+  background: var(--lcd-lightest);
+  border: 2px dashed var(--lcd-darkest);
+}
+
+.shop-item--owned {
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-dark);
 }
 
 .shop-item-info {
   min-width: 0;
+  flex: 1;
 }
 
 .shop-item-title {
-  font-size: 13px;
-  font-weight: 800;
-  color: var(--ink-dark);
+  font-size: 8.5px;
+  line-height: 1.35;
+  color: var(--lcd-darkest);
 }
 
 .shop-item-meta {
-  font-size: 11px;
-  color: var(--ink-muted);
-  margin-top: 2px;
+  font-size: 7px;
+  line-height: 1.45;
+  color: var(--lcd-dark);
+  margin-top: 3px;
+}
+
+html[lang="ja"] .shop-item-title {
+  font-size: 12px;
+}
+
+html[lang="ja"] .shop-item-meta {
+  font-size: 10.5px;
 }
 
 .btn-buy {
-  padding: 7px 10px;
-  font-size: 12px;
-  border-radius: 10px;
-  min-width: 72px;
+  padding: 7px 8px;
+  font-size: 8px;
+  min-width: 66px;
   flex-shrink: 0;
-  background: var(--gold-bg);
-  color: #8a5c00;
-  border: 1.5px solid #d49c2a;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  border: 2px solid var(--lcd-darkest);
+  box-shadow:
+    inset 1px 1px 0 var(--lcd-dark),
+    inset -1px -1px 0 #090e08,
+    2px 2px 0 var(--lcd-dark);
 }
 
-.btn-buy:hover:not(:disabled) {
-  background: #ffedba;
+html[lang="ja"] .btn-buy {
+  font-size: 11px;
 }
 
-/* Between-Wave Upgrade Overlay */
+.btn-buy:active:not(:disabled):not(.is-cant-afford) {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--lcd-darkest);
+}
+
+.btn-buy.is-cant-afford,
+.btn-ticket-buy.is-cant-afford {
+  background: var(--lcd-light);
+  color: var(--lcd-dark);
+  border-color: var(--lcd-dark);
+  opacity: 0.68;
+  box-shadow: none;
+}
+
+.btn-buy.is-cant-afford:hover,
+.btn-ticket-buy.is-cant-afford:hover {
+  background: var(--lcd-light);
+  color: var(--lcd-dark);
+  box-shadow: none;
+}
+
+.btn-buy.is-owned {
+  background: var(--lcd-lightest);
+  color: var(--lcd-darkest);
+  border-color: var(--lcd-dark);
+  opacity: 0.85;
+  box-shadow: none;
+}
+
+/* Settings Overlay (3-Category Menu, Retro-LCD Audio Sliders, Language & Reset Modal) */
+.settings-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 4px 4px 0;
+}
+
+.settings-reset-status {
+  padding: 7px 8px;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  border: 2px solid var(--lcd-dark);
+  font-size: 7.5px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+html[lang="ja"] .settings-reset-status {
+  font-size: 11px;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
+}
+
+.settings-label {
+  font-size: 9px;
+  color: var(--lcd-darkest);
+}
+
+html[lang="ja"] .settings-label {
+  font-size: 13px;
+}
+
+.btn-sound-toggle {
+  min-width: 90px;
+}
+
+.btn-sound-toggle.is-on {
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-dark),
+    inset -2px -2px 0 #090e08,
+    3px 3px 0 var(--lcd-darkest);
+}
+
+.btn-sound-toggle.is-on:hover:not(:disabled) {
+  background: var(--lcd-dark);
+  color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-darkest),
+    3px 3px 0 var(--lcd-darkest);
+}
+
+/* Retro-LCD Pixel Volume Sliders (Zero native browser blue/gray styling) */
+.audio-sliders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: opacity 0.12s linear;
+}
+
+.audio-sliders-list.is-muted {
+  opacity: 0.52;
+}
+
+.audio-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px 8px;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
+}
+
+.audio-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.audio-slider-label {
+  font-size: 7.5px;
+  line-height: 1.3;
+  color: var(--lcd-darkest);
+  letter-spacing: 0.03em;
+}
+
+.audio-slider-value {
+  font-size: 8.5px;
+  color: var(--lcd-darkest);
+  font-variant-numeric: tabular-nums;
+  min-width: 38px;
+  text-align: right;
+}
+
+html[lang="ja"] .audio-slider-label {
+  font-size: 11.5px;
+}
+
+html[lang="ja"] .audio-slider-value {
+  font-size: 12px;
+}
+
+.lcd-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+.lcd-slider:focus {
+  outline: none;
+}
+
+.lcd-slider::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 14px;
+  border: 2px solid var(--lcd-darkest);
+  border-radius: 0;
+  background: linear-gradient(
+    90deg,
+    var(--lcd-darkest) 0%,
+    var(--lcd-darkest) var(--fill-pct, 100%),
+    var(--lcd-lightest) var(--fill-pct, 100%),
+    var(--lcd-lightest) 100%
+  );
+  box-shadow: inset 1px 1px 0 rgba(22, 32, 20, 0.25);
+}
+
+.lcd-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 24px;
+  margin-top: -7px;
+  border: 2px solid var(--lcd-darkest);
+  border-radius: 0;
+  background: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-highlight),
+    inset -2px -2px 0 var(--lcd-light),
+    2px 2px 0 var(--lcd-darkest);
+  cursor: pointer;
+}
+
+.lcd-slider:active::-webkit-slider-thumb {
+  background: var(--lcd-highlight);
+}
+
+.lcd-slider::-moz-range-track {
+  width: 100%;
+  height: 14px;
+  border: 2px solid var(--lcd-darkest);
+  border-radius: 0;
+  background: linear-gradient(
+    90deg,
+    var(--lcd-darkest) 0%,
+    var(--lcd-darkest) var(--fill-pct, 100%),
+    var(--lcd-lightest) var(--fill-pct, 100%),
+    var(--lcd-lightest) 100%
+  );
+  box-shadow: inset 1px 1px 0 rgba(22, 32, 20, 0.25);
+}
+
+.lcd-slider::-moz-range-thumb {
+  width: 18px;
+  height: 24px;
+  border: 2px solid var(--lcd-darkest);
+  border-radius: 0;
+  background: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-highlight),
+    inset -2px -2px 0 var(--lcd-light),
+    2px 2px 0 var(--lcd-darkest);
+  cursor: pointer;
+}
+
+/* Language Sub-View List */
+.settings-lang-list {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.btn-settings-lang {
+  justify-content: flex-start;
+  padding: 10px 12px;
+  font-size: 9.5px;
+  border-width: 2px;
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-highlight),
+    inset -2px -2px 0 var(--lcd-light),
+    3px 3px 0 var(--lcd-darkest);
+}
+
+.btn-settings-lang.btn-lang--ja {
+  font-size: 15px;
+  padding: 7px 12px;
+}
+
+.btn-settings-lang:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-highlight),
+    0 0 0 var(--lcd-darkest);
+}
+
+.btn-settings-lang.is-selected {
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-dark),
+    inset -2px -2px 0 #090e08,
+    3px 3px 0 var(--lcd-darkest);
+}
+
+.btn-settings-lang.is-selected:hover:not(:disabled) {
+  background: var(--lcd-dark);
+  color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-light),
+    inset -2px -2px 0 var(--lcd-darkest),
+    3px 3px 0 var(--lcd-darkest);
+}
+
+/* Reset Confirmation Modal Pop-Up */
+.overlay--modal {
+  background: rgba(22, 32, 20, 0.72);
+  z-index: 30;
+}
+
+.card--confirm {
+  max-width: 310px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+  border-color: var(--lcd-darkest);
+}
+
+.confirm-warning {
+  margin: 0;
+  padding: 9px 8px;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
+  font-size: 7.5px;
+  line-height: 1.55;
+  color: var(--lcd-darkest);
+}
+
+html[lang="ja"] .confirm-warning {
+  font-size: 11px;
+}
+
+.confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+
+.btn-danger {
+  background: var(--accent-heart);
+  color: #f7f0ec;
+  border-color: var(--lcd-darkest);
+  box-shadow:
+    inset 2px 2px 0 #e35b5b,
+    inset -2px -2px 0 #7a1414,
+    4px 4px 0 var(--lcd-darkest);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #b02020;
+}
+
+.btn-danger:active:not(:disabled) {
+  transform: translate(4px, 4px);
+  box-shadow:
+    inset 2px 2px 0 #7a1414,
+    inset -2px -2px 0 #e35b5b,
+    0 0 0 var(--lcd-darkest);
+}
+
+/* ============================================================================
+   Between-Wave Roguelike Upgrade Overlay (Strictly LCD + Subtle Rarity Accent)
+   ============================================================================ */
 .card--upgrade {
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  max-height: 95%;
+  overflow-y: auto;
 }
 
 .badge {
   align-self: center;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: #e6ece0;
-  border: 1px solid rgba(30, 33, 28, 0.16);
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--ink-dark);
+  padding: 4px 8px;
+  border-radius: 0;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  font-size: 7.5px;
+  line-height: 1.3;
+}
+
+html[lang="ja"] .badge {
+  font-size: 10.5px;
 }
 
 .overlay-title {
   margin: 0;
-  font-size: 20px;
-  font-weight: 900;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--lcd-darkest);
+}
+
+html[lang="ja"] .overlay-title {
+  font-size: 17px;
 }
 
 .gold-earned {
-  margin: -4px 0 4px;
-  font-size: 13px;
-  font-weight: 700;
-  color: #b57a08;
+  margin: -2px 0 2px;
+  font-size: 8px;
+  line-height: 1.4;
+  color: var(--lcd-dark);
+}
+
+html[lang="ja"] .gold-earned {
+  font-size: 11px;
 }
 
 .run-upgrade-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 10px;
+  gap: 8px;
+  padding: 0 4px 4px 0;
+}
+
+.run-upgrade-item {
+  position: relative;
+  display: flex;
+  align-items: stretch;
 }
 
 .run-upgrade-card {
   width: 100%;
   text-align: left;
-  padding: 13px 14px;
-  background: #ffffff;
-  border: 2px solid var(--field-border);
-  border-radius: 14px;
+  padding: 10px 11px;
+  background-color: var(--lcd-lightest);
+  background-image:
+    linear-gradient(var(--lcd-dark), var(--lcd-dark)),
+    linear-gradient(var(--lcd-dark), var(--lcd-dark)),
+    linear-gradient(var(--lcd-dark), var(--lcd-dark)),
+    linear-gradient(var(--lcd-dark), var(--lcd-dark));
+  background-size: 2px 2px;
+  background-position:
+    4px 4px,
+    calc(100% - 4px) 4px,
+    4px calc(100% - 4px),
+    calc(100% - 4px) calc(100% - 4px);
+  background-repeat: no-repeat;
+  border: 3px solid var(--lcd-darkest);
+  border-radius: 0;
+  box-shadow:
+    inset 0 0 0 1px var(--lcd-highlight),
+    inset 0 0 0 2px var(--lcd-light),
+    4px 4px 0 var(--lcd-darkest);
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 12px;
-  transition: transform 0.1s ease, background-color 0.15s ease;
+  gap: 9px;
+  font-family: var(--font-pixel);
+  transition: transform 0.04s steps(2, end), box-shadow 0.04s steps(2, end);
 }
 
 .run-upgrade-card:hover {
-  background: #f4f7f0;
+  background-color: var(--lcd-highlight);
 }
 
 .run-upgrade-card:active {
-  transform: scale(0.98);
+  transform: translate(4px, 4px);
+  box-shadow:
+    inset 0 0 0 1px var(--lcd-light),
+    inset 0 0 0 2px var(--lcd-highlight),
+    0 0 0 var(--lcd-darkest);
+}
+
+.run-upgrade-card--common {
+  border-color: var(--lcd-darkest);
+}
+
+.run-upgrade-card--rare {
+  border-color: var(--accent-rare);
+  box-shadow:
+    inset 0 0 0 1px var(--lcd-highlight),
+    inset 0 0 0 2px var(--accent-rare),
+    4px 4px 0 var(--lcd-darkest);
+}
+
+.run-upgrade-card--epic {
+  border-color: var(--accent-epic);
+  box-shadow:
+    inset 0 0 0 1px var(--lcd-highlight),
+    inset 0 0 0 2px var(--accent-epic),
+    4px 4px 0 var(--lcd-darkest);
+}
+
+.run-upgrade-card.has-ban-btn {
+  padding-right: 36px;
 }
 
 .run-upgrade-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: #edf0e8;
-  border: 1.5px solid rgba(30, 33, 28, 0.16);
+  width: 32px;
+  height: 32px;
+  border-radius: 0;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 18px;
+  font-size: 15px;
   flex-shrink: 0;
+  color: var(--lcd-darkest);
+}
+
+.run-upgrade-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.run-upgrade-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 .run-upgrade-title {
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--ink-dark);
+  font-size: 8.5px;
+  line-height: 1.35;
+  color: var(--lcd-darkest);
+}
+
+html[lang="ja"] .run-upgrade-title {
+  font-size: 12px;
+}
+
+.rarity-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 5px;
+  border-radius: 0;
+  font-size: 6.5px;
+  text-transform: uppercase;
+  line-height: 1.1;
+  border: 1px solid var(--lcd-darkest);
+}
+
+html[lang="ja"] .rarity-badge {
+  font-size: 9.5px;
+}
+
+.rarity-badge--common {
+  background: var(--lcd-light);
+  color: var(--lcd-darkest);
+}
+
+.rarity-badge--rare {
+  background: var(--accent-rare);
+  color: var(--lcd-lightest);
+}
+
+.rarity-badge--epic {
+  background: var(--accent-epic);
+  color: var(--lcd-lightest);
+}
+
+.rarity-badge--duo {
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
 }
 
 .run-upgrade-desc {
-  font-size: 12px;
-  color: var(--ink-muted);
-  margin-top: 2px;
+  font-size: 7px;
+  color: var(--lcd-dark);
+  margin-top: 4px;
+  line-height: 1.45;
 }
 
-/* Game Over Overlay (Matches Sketch 5) */
+html[lang="ja"] .run-upgrade-desc {
+  font-size: 10.5px;
+}
+
+.btn-ban-card {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 0;
+  border: 2px solid var(--lcd-darkest);
+  background: var(--lcd-light);
+  color: var(--accent-curse);
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 2px 2px 0 var(--lcd-darkest);
+  z-index: 2;
+}
+
+.btn-ban-card:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--lcd-darkest);
+}
+
+.upgrade-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding-bottom: 4px;
+}
+
+.upgrade-actions .btn {
+  flex: 1;
+}
+
+/* ============================================================================
+   Greed Curse Overlay
+   ============================================================================ */
+.card--curse {
+  background: var(--lcd-lightest);
+  border-color: var(--accent-curse);
+  box-shadow: 5px 5px 0 var(--lcd-darkest);
+}
+
+.badge--curse {
+  background: var(--accent-curse);
+  color: var(--lcd-lightest);
+}
+
+.curse-card {
+  text-align: left;
+  padding: 10px;
+  border-radius: 0;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.curse-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.curse-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 0;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.curse-title {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--lcd-darkest);
+}
+
+html[lang="ja"] .curse-title {
+  font-size: 14px;
+}
+
+.curse-effects {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.curse-effect {
+  font-size: 7.5px;
+  padding: 6px 7px;
+  border-radius: 0;
+  border: 2px solid var(--lcd-darkest);
+  line-height: 1.45;
+}
+
+html[lang="ja"] .curse-effect {
+  font-size: 11px;
+}
+
+.curse-effect--downside {
+  background: var(--lcd-darkest);
+  color: #f4c7c7;
+}
+
+.curse-effect--upside {
+  background: var(--lcd-lightest);
+  color: var(--lcd-darkest);
+}
+
+.btn-curse {
+  background: var(--accent-curse);
+  border-color: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 #b83b3b,
+    inset -2px -2px 0 #581010,
+    3px 3px 0 var(--lcd-darkest);
+}
+
+.btn-curse:hover:not(:disabled) {
+  background: #a82424;
+}
+
+.btn-curse:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow:
+    inset 2px 2px 0 #581010,
+    inset -2px -2px 0 #b83b3b,
+    0 0 0 var(--lcd-darkest);
+}
+
+/* ============================================================================
+   Game Over Overlay (Exactly 2 Buttons: NEUSTART & MENÜ)
+   ============================================================================ */
 .gameover-content {
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
 }
 
 .gameover-title {
   margin: 0;
-  font-size: clamp(34px, 9vw, 44px);
-  font-weight: 900;
-  letter-spacing: 0.04em;
-  color: var(--heart-red);
-  text-shadow: 0 2px 10px rgba(255, 255, 255, 0.55);
+  font-family: "Press Start 2P", monospace;
+  font-size: clamp(22px, 6.5vw, 28px);
+  letter-spacing: 0.06em;
+  color: var(--accent-heart);
+  background: var(--lcd-darkest);
+  border: 3px solid var(--lcd-lightest);
+  padding: 8px 14px;
+  box-shadow: 5px 5px 0 var(--lcd-darkest);
 }
 
 .card--gameover {
@@ -744,12 +2464,1260 @@ body {
 .go-total-gold {
   margin: 0;
   text-align: center;
-  font-size: 13px;
-  color: var(--ink-muted);
+  font-size: 8.5px;
+  color: var(--lcd-dark);
+}
+
+html[lang="ja"] .go-total-gold {
+  font-size: 12px;
 }
 
 .gameover-actions {
   display: flex;
   flex-direction: column;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+
+/* ============================================================================
+   Phase 1: Pokémon-Inspired Retro-LCD Trading Cards, Rarities, Hand & Album
+   ============================================================================ */
+
+/* Base Trading Card Frame */
+.tcg-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  background-color: var(--lcd-lightest);
+  border: 3px solid var(--lcd-darkest);
+  border-radius: 0;
+  color: var(--lcd-darkest);
+  font-family: var(--font-pixel);
+  text-align: left;
+  box-shadow:
+    inset 0 0 0 2px var(--lcd-highlight),
+    inset 0 0 0 3px var(--lcd-dark),
+    4px 4px 0 var(--lcd-darkest);
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+  overflow: visible;
+}
+
+/* Rarity 1: Common (★) — classic clean LCD frame */
+.tcg-card--common {
+  background-color: var(--lcd-lightest);
+}
+
+/* Rarity 2: Rare (★★) — silver pixel rim, corner highlights & subtle dither */
+.tcg-card--rare {
+  background-color: #aebfa0;
+  background-image:
+    radial-gradient(rgba(22, 32, 20, 0.085) 1px, transparent 0),
+    radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 0);
+  background-size: 4px 4px;
+  background-position: 0 0, 2px 2px;
+  border-color: var(--lcd-darkest);
+  box-shadow:
+    inset 0 0 0 3px #cfd9e3,
+    inset 3px 3px 0 1px #eef5fa,
+    inset -3px -3px 0 1px #6e7e8c,
+    inset 0 0 0 5px var(--lcd-darkest),
+    4px 4px 0 var(--lcd-darkest);
+}
+
+/* Rarity 3: Epic (★★★) — ornate silver/violet accent rim + animated Pixel-Holo art */
+.tcg-card--epic {
+  background-color: #b4c2a8;
+  background-image:
+    radial-gradient(rgba(114, 43, 148, 0.11) 1px, transparent 0),
+    radial-gradient(rgba(238, 245, 250, 0.16) 1px, transparent 0);
+  background-size: 4px 4px;
+  background-position: 0 0, 2px 2px;
+  border-color: var(--lcd-darkest);
+  box-shadow:
+    inset 0 0 0 3px #d8e3ed,
+    inset 3px 3px 0 1px #ffffff,
+    inset -3px -3px 0 1px #722b94,
+    inset 0 0 0 5px var(--lcd-darkest),
+    5px 5px 0 var(--lcd-darkest);
+}
+
+/* Rarity 4: Legendary / Boss (♛) — ornate gold-silver border + full-card dithered holo */
+.tcg-card--legendary {
+  background-color: #c4c99e;
+  background-image:
+    radial-gradient(rgba(217, 164, 38, 0.18) 1px, transparent 0),
+    radial-gradient(rgba(255, 248, 196, 0.22) 1px, transparent 0);
+  background-size: 4px 4px;
+  background-position: 0 0, 2px 2px;
+  border-color: var(--lcd-darkest);
+  box-shadow:
+    inset 0 0 0 3px #e8b931,
+    inset 3px 3px 0 1px #fff5a8,
+    inset -3px -3px 0 1px #8a600e,
+    inset 0 0 0 5px var(--lcd-darkest),
+    5px 5px 0 var(--lcd-darkest);
+}
+
+/* Rarity 5: Greed Curse (☠) — inverted dark LCD card with cracked crimson rim */
+.tcg-card--curse {
+  background-color: var(--lcd-darkest);
+  background-image:
+    linear-gradient(135deg, rgba(168, 36, 36, 0.14) 25%, transparent 25%),
+    linear-gradient(315deg, rgba(168, 36, 36, 0.14) 25%, transparent 25%);
+  background-size: 8px 8px;
+  color: var(--lcd-lightest);
+  border: 3px solid var(--accent-curse);
+  box-shadow:
+    inset 0 0 0 2px #162014,
+    inset 0 0 0 4px #6b1a1a,
+    5px 5px 0 #090e08;
+}
+
+/* Undiscovered (?) Card Back */
+.tcg-card--unknown {
+  background-color: var(--lcd-dark);
+  background-image:
+    radial-gradient(rgba(22, 32, 20, 0.35) 1px, transparent 0);
+  background-size: 4px 4px;
+  color: var(--lcd-lightest);
+  border: 3px solid var(--lcd-darkest);
+  box-shadow:
+    inset 0 0 0 2px var(--lcd-light),
+    inset 0 0 0 4px var(--lcd-darkest),
+    3px 3px 0 var(--lcd-darkest);
+}
+
+/* Blinking "NEU!" Badge for Undiscovered Cards in Hand */
+.tcg-new-badge {
+  position: absolute;
+  top: -9px;
+  left: -5px;
+  z-index: 5;
+  padding: 2px 5px;
+  background: var(--accent-heart);
+  color: #fff8e6;
+  border: 2px solid var(--lcd-darkest);
+  box-shadow: 2px 2px 0 var(--lcd-darkest);
+  font-size: 6.5px;
+  line-height: 1.1;
+  letter-spacing: 0.05em;
+  animation: newBadgeBlink 1.1s steps(2, end) infinite;
+  pointer-events: none;
+}
+
+html[lang="ja"] .tcg-new-badge {
+  font-size: 9px;
+}
+
+@keyframes newBadgeBlink {
+  0%, 100% {
+    background: var(--accent-heart);
+    color: #fff8e6;
+  }
+  50% {
+    background: #e8b931;
+    color: var(--lcd-darkest);
+  }
+}
+
+/* Card Header: Title + Rarity Stars */
+.tcg-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 3px 3px;
+  border-bottom: 2px solid var(--lcd-darkest);
+  min-height: 22px;
+}
+
+.tcg-card--curse .tcg-card-header {
+  border-bottom-color: var(--accent-curse);
+}
+
+.tcg-card-title {
+  font-size: 7px;
+  line-height: 1.3;
+  color: inherit;
+  word-break: break-word;
+  flex: 1;
+}
+
+html[lang="ja"] .tcg-card-title {
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+
+.tcg-card-stars {
+  font-size: 8px;
+  line-height: 1;
+  flex-shrink: 0;
+  color: var(--lcd-dark);
+  letter-spacing: -0.05em;
+}
+
+.tcg-card--rare .tcg-card-stars {
+  color: var(--accent-rare);
+}
+
+.tcg-card--epic .tcg-card-stars {
+  color: var(--accent-epic);
+}
+
+.tcg-card--legendary .tcg-card-stars {
+  color: #9e6b0c;
+}
+
+.tcg-card--curse .tcg-card-stars {
+  color: #ff6b6b;
+}
+
+/* Artwork Window (24x18 crisp pixelated Canvas + Optional Holo Sheen & Sparkles) */
+.tcg-art-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.tcg-card--rare .tcg-art-frame {
+  border-color: var(--lcd-darkest);
+  box-shadow: 0 0 0 1px #eef5fa;
+}
+
+.tcg-card--curse .tcg-art-frame {
+  border-color: var(--accent-curse);
+  background: #162014;
+}
+
+.tcg-art-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Full-Card Holo Clip Layer (Legendary cards only — keeps NEU! badge unclipped) */
+.tcg-card-holo-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Animated Pixel-Holo Diagonal Glint Band:
+   - Epic (★★★): inside .tcg-art-frame (artwork only)
+   - Legendary (♛): inside .tcg-card-holo-clip (entire card!)
+   Uses a single non-repeating thick -35deg band in a 340% canvas so 100%->0% exits 100% off-card with zero stall! */
+.tcg-holo-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    -35deg,
+    transparent 0% 41%,
+    rgba(255, 255, 255, 0.28) 41% 45%,
+    rgba(191, 245, 255, 0.44) 45% 55%,
+    rgba(255, 246, 150, 0.32) 55% 59%,
+    transparent 59% 100%
+  );
+  background-size: 340% 340%;
+  background-repeat: no-repeat;
+  background-position: 100% 100%;
+  animation: pixelHoloSweep 3.0s linear infinite;
+  mix-blend-mode: screen;
+}
+
+.tcg-holo-sheen--full {
+  background: linear-gradient(
+    -35deg,
+    transparent 0% 39%,
+    rgba(255, 238, 118, 0.34) 39% 44%,
+    rgba(255, 255, 255, 0.50) 44% 54%,
+    rgba(145, 245, 255, 0.36) 54% 60%,
+    transparent 60% 100%
+  );
+  background-size: 340% 340%;
+  background-repeat: no-repeat;
+  background-position: 100% 100%;
+  animation: pixelHoloSweep 2.5s linear infinite;
+}
+
+@keyframes pixelHoloSweep {
+  0%   { background-position: 100% 100%; }
+  62%  { background-position: 0% 0%; }
+  100% { background-position: 0% 0%; }
+}
+
+/* Blinking Pixel Sparkles over Epic & Legendary Art */
+.tcg-sparkle {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px rgba(22, 32, 20, 0.45);
+  pointer-events: none;
+  animation: holoSparkle 1.8s steps(2, end) infinite;
+}
+
+.tcg-sparkle--1 { top: 14%; left: 16%; animation-delay: 0s; }
+.tcg-sparkle--2 { top: 24%; right: 14%; animation-delay: 0.6s; background: #fff48a; }
+.tcg-sparkle--3 { bottom: 18%; left: 48%; animation-delay: 1.15s; background: #a8f4ff; }
+
+@keyframes holoSparkle {
+  0%, 70%, 100% { opacity: 0; transform: scale(0.7); }
+  80%, 92%      { opacity: 1; transform: scale(1); }
+}
+
+/* Type Tag Strip under Art */
+.tcg-type-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 4px;
+  background: var(--lcd-dark);
+  color: var(--lcd-lightest);
+  font-size: 6px;
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+}
+
+html[lang="ja"] .tcg-type-bar {
+  font-size: 9px;
+}
+
+.tcg-card--curse .tcg-type-bar {
+  background: var(--accent-curse);
+  color: #fff3e6;
+}
+
+.tcg-type-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tcg-type-dot {
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--lcd-darkest);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.tcg-type-rarity {
+  opacity: 0.88;
+  font-size: 5.5px;
+}
+
+html[lang="ja"] .tcg-type-rarity {
+  font-size: 8.5px;
+}
+
+/* Effect Description Box */
+.tcg-effect-box {
+  flex: 1 1 auto;
+  padding: 5px 5px;
+  background: var(--lcd-highlight);
+  border: 2px solid var(--lcd-darkest);
+  font-size: 6.5px;
+  line-height: 1.45;
+  color: var(--lcd-darkest);
+}
+
+html[lang="ja"] .tcg-effect-box {
+  font-size: 10px;
+  line-height: 1.38;
+}
+
+.tcg-card--curse .tcg-effect-box {
+  background: #211a1a;
+  border-color: var(--accent-curse);
+  color: var(--lcd-lightest);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tcg-val-hi {
+  color: var(--lcd-darkest);
+  background: rgba(135, 153, 120, 0.45);
+  padding: 0 2px;
+}
+
+.tcg-card--curse .tcg-val-hi {
+  color: #ffe28a;
+  background: rgba(168, 36, 36, 0.38);
+}
+
+.tcg-curse-line--down {
+  color: #f7b7b7;
+}
+
+.tcg-curse-line--up {
+  color: #c9f2b6;
+}
+
+/* ============================================================================
+   Interactive In-Run Card Hand (2 or 3 Fanned Cards + 2-Step Focus Inspection)
+   ============================================================================ */
+.hand-overlay-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
   gap: 8px;
+  padding: 28px 0 4px;
+}
+
+.hand-header-box {
+  padding: 10px 12px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.hand-header-box--curse {
+  border-color: var(--accent-curse);
+}
+
+.card-hand-stage {
+  position: relative;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 225px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px 4px 6px;
+}
+
+.tcg-hand-slot {
+  position: relative;
+  flex: 0 0 auto;
+  width: 152px;
+  margin: 0 -8px;
+  z-index: var(--base-z, 2);
+  transform: translate(var(--fan-x, 0px), var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
+  transition: transform 0.14s cubic-bezier(0.2, 0.9, 0.25, 1), opacity 0.12s linear;
+}
+
+.card-hand-stage.is-three-cards .tcg-hand-slot {
+  width: 128px;
+  margin: 0 -16px;
+}
+
+.tcg-hand-slot .tcg-card {
+  width: 100%;
+  min-height: 214px;
+}
+
+.card-hand-stage.is-three-cards .tcg-hand-slot .tcg-card {
+  min-height: 202px;
+  padding: 6px;
+}
+
+/* Step 1: Inspected Card Snaps Straight Forward into Foreground */
+.tcg-hand-slot.is-focused {
+  z-index: 20;
+  transform: translate(0px, -14px) rotate(0deg) scale(1.13);
+}
+
+.card-hand-stage.is-three-cards .tcg-hand-slot.is-focused {
+  transform: translate(0px, -16px) rotate(0deg) scale(1.22);
+}
+
+.tcg-hand-slot.is-focused .tcg-card {
+  box-shadow:
+    inset 0 0 0 2px var(--lcd-highlight),
+    inset 0 0 0 4px var(--lcd-darkest),
+    0 0 0 2px var(--lcd-highlight),
+    6px 8px 0 var(--lcd-darkest);
+}
+
+.tcg-hand-slot.is-focused .tcg-card--rare {
+  box-shadow:
+    inset 0 0 0 3px #cfd9e3,
+    inset 3px 3px 0 1px #eef5fa,
+    inset -3px -3px 0 1px #6e7e8c,
+    inset 0 0 0 5px var(--lcd-darkest),
+    0 0 0 2px #eef5fa,
+    6px 8px 0 var(--lcd-darkest);
+}
+
+.tcg-hand-slot.is-focused .tcg-card--epic {
+  box-shadow:
+    inset 0 0 0 3px #d8e3ed,
+    inset 3px 3px 0 1px #ffffff,
+    inset -3px -3px 0 1px #722b94,
+    inset 0 0 0 5px var(--lcd-darkest),
+    0 0 0 2px #ffffff,
+    6px 8px 0 var(--lcd-darkest);
+}
+
+.card-hand-stage.has-focus .tcg-hand-slot:not(.is-focused) {
+  opacity: 0.88;
+  transform: translate(var(--unfocus-x, var(--fan-x, 0px)), calc(var(--fan-y, 0px) + 10px))
+    rotate(var(--fan-rot, 0deg)) scale(0.94);
+}
+
+/* Ban button perched on top-right corner of card when Ban tactic is available */
+.tcg-ban-btn {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid var(--lcd-darkest);
+  border-radius: 0;
+  background: var(--lcd-lightest);
+  color: var(--accent-curse);
+  font-family: var(--font-pixel);
+  font-size: 8.5px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 2px 2px 0 var(--lcd-darkest);
+  z-index: 6;
+}
+
+.tcg-ban-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--lcd-darkest);
+}
+
+.hand-decision-bar {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.hand-tap-hint {
+  text-align: center;
+  padding: 8px 10px;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  border: 2px solid var(--lcd-light);
+  font-size: 7.5px;
+  line-height: 1.35;
+}
+
+html[lang="ja"] .hand-tap-hint {
+  font-size: 11px;
+}
+
+/* Single Centered Curse Card Stage */
+.curse-card-stage {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 8px 0;
+}
+
+.curse-card-stage .tcg-card {
+  width: 214px;
+  min-height: 256px;
+  padding: 9px;
+  cursor: default;
+}
+
+.curse-card-stage .tcg-card-title {
+  font-size: 8.5px;
+}
+
+.curse-card-stage .tcg-effect-box {
+  font-size: 7.5px;
+  padding: 7px;
+}
+
+/* ============================================================================
+   Collection Album Screen ("KARTEN") & Full Card Inspection Modal
+   ============================================================================ */
+.card--album {
+  height: 96%;
+  gap: 9px;
+}
+
+.screen-header--album {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.album-progress-pill {
+  padding: 4px 7px;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  border: 2px solid var(--lcd-darkest);
+  font-size: 7px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+html[lang="ja"] .album-progress-pill {
+  font-size: 10.5px;
+}
+
+.album-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.btn-filter {
+  flex: 1 1 auto;
+  padding: 5px 6px;
+  font-size: 6.5px;
+  border-width: 2px;
+  box-shadow:
+    inset 1px 1px 0 var(--lcd-highlight),
+    inset -1px -1px 0 var(--lcd-light),
+    2px 2px 0 var(--lcd-darkest);
+}
+
+html[lang="ja"] .btn-filter {
+  font-size: 9.5px;
+  padding: 4px 6px;
+}
+
+.btn-filter:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--lcd-darkest);
+}
+
+.btn-filter.is-active {
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  box-shadow:
+    inset 1px 1px 0 var(--lcd-dark),
+    inset -1px -1px 0 #090e08,
+    2px 2px 0 var(--lcd-darkest);
+}
+
+.btn-filter.is-active:hover:not(:disabled) {
+  background: var(--lcd-dark);
+  color: var(--lcd-lightest);
+}
+
+.album-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  padding: 4px 6px 8px 2px;
+  align-content: start;
+  scrollbar-width: thin;
+  scrollbar-color: var(--lcd-darkest) var(--lcd-light);
+}
+
+.album-grid::-webkit-scrollbar {
+  width: 6px;
+}
+
+.album-grid::-webkit-scrollbar-track {
+  background: var(--lcd-light);
+}
+
+.album-grid::-webkit-scrollbar-thumb {
+  background: var(--lcd-darkest);
+}
+
+.tcg-card--mini {
+  padding: 6px;
+  gap: 4px;
+  min-height: 126px;
+}
+
+.tcg-card--mini:active {
+  transform: translate(2px, 2px);
+  box-shadow: 2px 2px 0 var(--lcd-darkest);
+}
+
+.tcg-card--mini .tcg-card-header {
+  min-height: 18px;
+  padding: 1px 2px 2px;
+}
+
+.tcg-card--mini .tcg-card-title {
+  font-size: 6.5px;
+  line-height: 1.25;
+}
+
+html[lang="ja"] .tcg-card--mini .tcg-card-title {
+  font-size: 9.5px;
+}
+
+.tcg-card--mini .tcg-card-stars {
+  font-size: 7px;
+}
+
+.tcg-unknown-label {
+  text-align: center;
+  font-size: 6.5px;
+  letter-spacing: 0.08em;
+  color: var(--lcd-lightest);
+  padding-top: 2px;
+}
+
+/* Full Card Inspection Modal in Album */
+.inspect-modal-shell {
+  width: 100%;
+  max-width: 268px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.inspect-modal-shell.is-bestiary {
+  max-width: min(90vw, 320px);
+}
+
+.card-inspect-stage {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.card-inspect-stage .tcg-card {
+  width: 232px;
+  min-height: 292px;
+  padding: 10px;
+  gap: 7px;
+  cursor: default;
+}
+
+.card-inspect-stage .tcg-card-title {
+  font-size: 8.5px;
+}
+
+html[lang="ja"] .card-inspect-stage .tcg-card-title {
+  font-size: 12.5px;
+}
+
+.card-inspect-stage .tcg-card-stars {
+  font-size: 9.5px;
+}
+
+.card-inspect-stage .tcg-type-bar {
+  font-size: 7px;
+  padding: 3px 5px;
+}
+
+.card-inspect-stage .tcg-effect-box {
+  font-size: 7.5px;
+  padding: 7px;
+  line-height: 1.5;
+}
+
+html[lang="ja"] .card-inspect-stage .tcg-effect-box {
+  font-size: 11px;
+}
+
+.card-inspect-meta {
+  padding: 5px 10px;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  border: 2px solid var(--lcd-light);
+  font-size: 7.5px;
+  letter-spacing: 0.04em;
+}
+
+html[lang="ja"] .card-inspect-meta {
+  font-size: 11px;
+}
+
+.card--unknown-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  width: 100%;
+}
+
+.card--unknown-info .tcg-art-frame {
+  width: 128px;
+}
+
+/* ============================================================================
+   Phase 2: Retro Pixel Shop, Animated Shopkeeper, Scratch-Off & Boss Unlock
+   ============================================================================ */
+.card--shop {
+  height: 96%;
+  gap: 9px;
+}
+
+/* Shopkeeper Counter Diorama + Speech Bubble */
+.shop-merchant-scene {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 6px;
+  background: var(--lcd-light);
+  border: 2px solid var(--lcd-darkest);
+  box-shadow: inset 1px 1px 0 var(--lcd-lightest);
+}
+
+.shopkeeper-frame {
+  flex: 0 0 108px;
+  height: 74px;
+  border: 2px solid var(--lcd-darkest);
+  background: var(--lcd-light);
+  overflow: hidden;
+}
+
+.shopkeeper-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.shop-speech-bubble {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  padding: 6px 8px;
+  background: var(--lcd-lightest);
+  border: 2px solid var(--lcd-darkest);
+  box-shadow: 2px 2px 0 var(--lcd-dark);
+  font-size: 6.5px;
+  line-height: 1.5;
+  color: var(--lcd-darkest);
+}
+
+html[lang="ja"] .shop-speech-bubble {
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+/* 2-Tab Navigation Bar */
+.shop-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.btn-shop-tab {
+  padding: 8px 6px;
+  font-size: 8px;
+  border-width: 2px;
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-highlight),
+    inset -2px -2px 0 var(--lcd-light),
+    3px 3px 0 var(--lcd-darkest);
+}
+
+html[lang="ja"] .btn-shop-tab {
+  font-size: 11.5px;
+}
+
+.btn-shop-tab:active:not(:disabled) {
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 var(--lcd-darkest);
+}
+
+.btn-shop-tab.is-active {
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  box-shadow:
+    inset 2px 2px 0 var(--lcd-dark),
+    inset -2px -2px 0 #090e08,
+    3px 3px 0 var(--lcd-darkest);
+}
+
+.btn-shop-tab.is-active:hover:not(:disabled) {
+  background: var(--lcd-dark);
+  color: var(--lcd-lightest);
+}
+
+/* Tab 1: Physical Booster / Scratch-Off Ticket Cards */
+.ticket-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+
+.ticket-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background-color: var(--lcd-lightest);
+  border: 3px solid var(--lcd-darkest);
+  box-shadow: 4px 4px 0 var(--lcd-darkest);
+}
+
+.ticket-card--silver {
+  background-color: #aebfa0;
+  background-image:
+    radial-gradient(rgba(22, 32, 20, 0.08) 1px, transparent 0),
+    radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 0);
+  background-size: 4px 4px;
+  background-position: 0 0, 2px 2px;
+  box-shadow:
+    inset 0 0 0 3px #cfd9e3,
+    inset 3px 3px 0 1px #eef5fa,
+    inset -3px -3px 0 1px #6e7e8c,
+    inset 0 0 0 5px var(--lcd-darkest),
+    4px 4px 0 var(--lcd-darkest);
+}
+
+.ticket-card--gold {
+  background-color: #c2c89c;
+  background-image:
+    radial-gradient(rgba(217, 164, 38, 0.16) 1px, transparent 0),
+    radial-gradient(rgba(255, 248, 196, 0.22) 1px, transparent 0);
+  background-size: 4px 4px;
+  background-position: 0 0, 2px 2px;
+  box-shadow:
+    inset 0 0 0 3px #e8b931,
+    inset 3px 3px 0 1px #fff5a8,
+    inset -3px -3px 0 1px #8a600e,
+    inset 0 0 0 5px var(--lcd-darkest),
+    4px 4px 0 var(--lcd-darkest);
+}
+
+.ticket-card.is-sold-out {
+  opacity: 0.65;
+}
+
+.ticket-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.shop-icon-box {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border: 2px solid var(--lcd-darkest);
+  background: var(--lcd-lightest);
+  padding: 2px;
+  box-shadow: 2px 2px 0 var(--lcd-dark);
+}
+
+.shop-icon-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.ticket-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ticket-title {
+  font-size: 8.5px;
+  line-height: 1.3;
+  color: var(--lcd-darkest);
+}
+
+.ticket-desc {
+  font-size: 6.5px;
+  line-height: 1.45;
+  color: var(--lcd-dark);
+}
+
+html[lang="ja"] .ticket-title {
+  font-size: 12px;
+}
+
+html[lang="ja"] .ticket-desc {
+  font-size: 10px;
+}
+
+.ticket-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 2px dashed var(--lcd-dark);
+}
+
+.ticket-remaining {
+  padding: 3px 6px;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  font-size: 6.5px;
+  letter-spacing: 0.04em;
+}
+
+html[lang="ja"] .ticket-remaining {
+  font-size: 10px;
+}
+
+.btn-ticket-buy {
+  padding: 7px 10px;
+  font-size: 8px;
+  min-width: 84px;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  border: 2px solid var(--lcd-darkest);
+  box-shadow:
+    inset 1px 1px 0 var(--lcd-dark),
+    inset -1px -1px 0 #090e08,
+    2px 2px 0 var(--lcd-dark);
+}
+
+.btn-ticket-buy:active:not(:disabled):not(.is-cant-afford) {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 var(--lcd-darkest);
+}
+
+/* Tab 2: Tactile Pixel Upgrade Modules with Filled Level Blocks */
+.shop-item--module {
+  gap: 8px;
+  padding: 8px;
+  box-shadow: 2px 2px 0 var(--lcd-dark);
+}
+
+.shop-item--premium {
+  background-color: #c2c89c;
+  border: 2px solid var(--lcd-darkest);
+  box-shadow:
+    inset 0 0 0 2px #e8b931,
+    3px 3px 0 var(--lcd-darkest);
+}
+
+.shop-module-icon {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 2px solid var(--lcd-darkest);
+  background: var(--lcd-lightest);
+  padding: 2px;
+}
+
+.level-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 5px;
+}
+
+.level-block {
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--lcd-darkest);
+  background: var(--lcd-lightest);
+}
+
+.level-block.is-filled {
+  background: var(--lcd-darkest);
+}
+
+/* Physical Scratch-Off Card Overlay */
+#scratch-overlay {
+  z-index: 34;
+}
+
+.scratch-modal-shell {
+  width: 100%;
+  max-width: 268px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.scratch-header {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scratch-title {
+  margin: 0;
+  padding: 5px 10px;
+  background: var(--lcd-darkest);
+  color: var(--lcd-lightest);
+  border: 2px solid var(--lcd-light);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+}
+
+html[lang="ja"] .scratch-title {
+  font-size: 13px;
+}
+
+.scratch-hint {
+  margin: 0;
+  font-size: 7.5px;
+  color: var(--lcd-highlight);
+  text-shadow: 2px 2px 0 var(--lcd-darkest);
+}
+
+html[lang="ja"] .scratch-hint {
+  font-size: 11px;
+}
+
+.scratch-card-frame {
+  position: relative;
+  width: 232px;
+  height: 304px;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+}
+
+.scratch-revealed-card {
+  width: 100%;
+  height: 100%;
+  display: flex;
+}
+
+.scratch-revealed-card .tcg-card {
+  width: 100%;
+  height: 100%;
+  padding: 10px;
+  gap: 7px;
+  cursor: default;
+}
+
+.scratch-revealed-card .tcg-card-title {
+  font-size: 8.5px;
+}
+
+.scratch-revealed-card .tcg-effect-box {
+  font-size: 7.5px;
+  padding: 7px;
+  line-height: 1.5;
+}
+
+.scratch-foil-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 6;
+  cursor: crosshair;
+  touch-action: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.scratch-fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 8;
+  pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.btn-scratch-skip {
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 4px 8px;
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  color: var(--lcd-lightest);
+  text-decoration: underline;
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.btn-scratch-skip:hover {
+  opacity: 1;
+  color: #ffffff;
+}
+
+.scratch-unlocked-banner {
+  width: 100%;
+  padding: 6px 8px;
+  text-align: center;
+  background: var(--lcd-darkest);
+  color: #fff48a;
+  border: 2px solid #e8b931;
+  font-size: 7px;
+  line-height: 1.4;
+}
+
+html[lang="ja"] .scratch-unlocked-banner {
+  font-size: 10.5px;
+}
+
+/* Boss Signature Card Unlock Celebration Pop-Up */
+#boss-unlock-overlay {
+  z-index: 33;
+}
+
+.boss-unlock-badge {
+  padding: 6px 10px;
+  background: #8a1616;
+  color: #fff48a;
+  border: 2px solid #e8b931;
+  box-shadow: 3px 3px 0 var(--lcd-darkest);
+  font-size: 8px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+html[lang="ja"] .boss-unlock-badge {
+  font-size: 11.5px;
+}
+
+/* Locked & In-Run-Pool Album Badges */
+.tcg-pool-badge {
+  position: absolute;
+  top: -7px;
+  right: -4px;
+  z-index: 4;
+  padding: 2px 4px;
+  background: var(--lcd-darkest);
+  color: #fff48a;
+  border: 1px solid #e8b931;
+  font-size: 5px;
+  line-height: 1.1;
+  pointer-events: none;
+}
+
+.tcg-card--locked {
+  background-color: #24301f;
+  background-image: radial-gradient(rgba(16, 22, 14, 0.5) 1px, transparent 0);
+  background-size: 4px 4px;
+  color: #cfd9e3;
+  border: 3px solid var(--lcd-darkest);
+  box-shadow:
+    inset 0 0 0 2px #6e7e8c,
+    inset 0 0 0 4px var(--lcd-darkest),
+    3px 3px 0 var(--lcd-darkest);
 }
