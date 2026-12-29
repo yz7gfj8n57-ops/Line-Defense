@@ -161,6 +161,11 @@ class Game {
     this.lastFrameTime = performance.now();
     this.elapsedTime = 0;
 
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('bestiary') === 'all') {
+      this.state.bestiary.unlockAll();
+    }
+
     if (!hasSavedLanguage()) {
       this.openLanguageScreen();
     } else {
@@ -170,7 +175,7 @@ class Game {
     requestAnimationFrame((now) => this.loop(now));
 
     // Optionales Dev-Panel (nur bei ?dev=1; vor Live-Gang einfach diese 3 Zeilen + js/debug.js löschen)
-    if (new URLSearchParams(window.location.search).get('dev') === '1') {
+    if (urlParams.get('dev') === '1') {
       import('./debug.js').then((m) => m.mountDebugPanel(this));
     }
   }

@@ -199,6 +199,15 @@ export function mountDebugPanel(game) {
     refreshUI();
   });
 
+  const btnBestiary = document.createElement('button');
+  btnBestiary.type = 'button';
+  btnBestiary.className = 'dev-btn';
+  btnBestiary.textContent = 'Bestiarium 20/20';
+  btnBestiary.addEventListener('click', () => {
+    game.state.bestiary.unlockAll();
+    refreshUI();
+  });
+
   const btnResetSave = document.createElement('button');
   btnResetSave.type = 'button';
   btnResetSave.className = 'dev-btn is-danger';
@@ -210,7 +219,7 @@ export function mountDebugPanel(game) {
     window.location.reload();
   });
 
-  rShop.append(btnGold, btnTactics, btnResetSave);
+  rShop.append(btnGold, btnTactics, btnBestiary, btnResetSave);
   gShop.appendChild(rShop);
 
   // --- 2. Welle & Kampf ---

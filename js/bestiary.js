@@ -32,6 +32,42 @@ export const BESTIARY_BOSS_ORDER = [
   'chrono',
 ];
 
+// ============================================================================
+// Zentrale Mapping-Tabelle für animierte 3-Frame-Detail-Sprite-Sheets (assets/bestiary/)
+// - file: Dateiname im Ordner assets/bestiary/ (null/fehlend -> nahtloser Pixel-Sprite-Fallback)
+// - floating: true bei schwebenden/springenden Einheiten (dynamisch reagierender Bodenschatten)
+// - hasBakedShadow: optional true, falls das PNG bereits einen eigenen Schatten enthält
+// ============================================================================
+export const BESTIARY_DETAIL_ASSETS = {
+  swarm:    { file: 'schwarm.png',         floating: false, hasBakedShadow: false },
+  ghost:    { file: 'geist.png',           floating: true,  hasBakedShadow: false },
+  brecher:  { file: 'brecher.png',         floating: false, hasBakedShadow: false },
+  charger:  { file: 'sturm-laeufer.png',   floating: false, hasBakedShadow: false },
+  healer:   { file: 'heiler.png',          floating: true,  hasBakedShadow: false },
+  splitter: { file: 'splitter.png',        floating: false, hasBakedShadow: false },
+  absorber: { file: 'blitzableiter.png',   floating: false, hasBakedShadow: false },
+  phaser:   { file: 'phasen-springer.png', floating: true,  hasBakedShadow: false },
+  sprenger: { file: 'sprenger.png',        floating: false, hasBakedShadow: false },
+  springer: { file: 'springer.png',        floating: true,  hasBakedShadow: false },
+  schild:   { file: 'schild_traeger.png',  floating: false, hasBakedShadow: false },
+
+  // Bosse nutzen automatisch das bestehende hochskalierte Pixel-Sprite als Fallback,
+  // solange kein eigenes Detail-PNG hinterlegt ist (einfach file: '<name>.png' ergänzen).
+  'boss:koloss':          { file: null, floating: false, hasBakedShadow: false },
+  'boss:schwarm_mutter':  { file: null, floating: true,  hasBakedShadow: false },
+  'boss:phasen_wanderer': { file: null, floating: true,  hasBakedShadow: false },
+  'boss:trickster':       { file: null, floating: false, hasBakedShadow: false },
+  'boss:assassine':       { file: null, floating: false, hasBakedShadow: false },
+  'boss:magier':          { file: null, floating: false, hasBakedShadow: false },
+  'boss:schatten':        { file: null, floating: true,  hasBakedShadow: false },
+  'boss:eraser':          { file: null, floating: false, hasBakedShadow: false },
+  'boss:chrono':          { file: null, floating: false, hasBakedShadow: false },
+};
+
+export function getBestiaryDetailAsset(entryKey) {
+  return BESTIARY_DETAIL_ASSETS[entryKey] || { file: null, floating: false, hasBakedShadow: false };
+}
+
 export const BESTIARY_ENTRIES = [
   ...BESTIARY_ENEMY_ORDER.map((id) => ({
     key: id,
@@ -128,6 +164,21 @@ export class BestiaryTracker {
       if (this.isDiscovered(BESTIARY_ENTRIES[i].key)) discovered++;
     }
     return { discovered, total };
+  }
+
+  /**
+   * Unlocks all 11 enemies and 9 bosses (20/20) in the Bestiary while preserving existing kill counts.
+   */
+  unlockAll() {
+    for (let i = 0; i < BESTIARY_ENTRIES.length; i++) {
+      const key = BESTIARY_ENTRIES[i].key;
+      const prev = this.entries[key];
+      this.entries[key] = {
+        discovered: true,
+        kills: prev?.kills || 0,
+      };
+    }
+    this._save();
   }
 
   reset() {

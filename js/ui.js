@@ -18,6 +18,7 @@ import {
   renderCardArt,
 } from './cards.js';
 import { BESTIARY_ENTRIES } from './bestiary.js';
+import { BestiaryDetailRenderer } from './bestiaryDetail.js';
 import {
   ShopkeeperAnimator,
   ScratchCardController,
@@ -136,7 +137,7 @@ export class UIController {
     this.lastAlbumState = null;
     this.bestiaryAnimRaf = null;
     this.bestiaryAnimCanvases = [];
-    this.bestiaryInspectTarget = null;
+    this.bestiaryDetail = new BestiaryDetailRenderer();
 
     // Album Full Card Inspection Modal
     this.cardInspectOverlay = document.getElementById('card-inspect-overlay');
@@ -1964,13 +1965,6 @@ export class UIController {
             size: item.size,
           });
         }
-        if (this.bestiaryInspectTarget) {
-          const it = this.bestiaryInspectTarget;
-          renderBestiarySprite(it.canvas, it.typeKey, it.bossId, sec, {
-            silhouette: false,
-            size: it.size,
-          });
-        }
       }
       this.bestiaryAnimRaf = requestAnimationFrame(tick);
     };
@@ -1982,7 +1976,7 @@ export class UIController {
       cancelAnimationFrame(this.bestiaryAnimRaf);
       this.bestiaryAnimRaf = null;
     }
-    this.bestiaryInspectTarget = null;
+    this.bestiaryDetail.stop();
   }
 
   /**
@@ -2108,31 +2102,27 @@ export class UIController {
   }
 
   openBestiaryInspect(entry, state) {
+    this.bestiaryDetail.stop();
     this.cardInspectStage.innerHTML = '';
-    this.bestiaryInspectTarget = null;
 
     const discovered = state.bestiary.isDiscovered(entry.key);
     const kills = state.bestiary.getKills(entry.key);
-    const typeKey = entry.isBoss ? 'boss' : entry.id;
-    const bossId = entry.isBoss ? entry.id : null;
 
     const box = document.createElement('div');
     box.className = `card bestiary-dossier${entry.isBoss ? ' bestiary-dossier--boss' : ''}`;
 
+    // 1. Fixed exact square 160x160 Retro-LCD Stage Window
     const stage = document.createElement('div');
     stage.className = 'bestiary-dossier-stage';
     const canvas = document.createElement('canvas');
     canvas.className = 'bestiary-dossier-canvas';
-    renderBestiarySprite(canvas, typeKey, bossId, 0, { silhouette: !discovered, size: 36 });
+    canvas.width = 160;
+    canvas.height = 160;
     stage.appendChild(canvas);
 
-    if (discovered) {
-      this.bestiaryInspectTarget = { canvas, typeKey, bossId, size: 36 };
-      this.startBestiaryAnim();
-    }
-
+    // 2. Fixed-height centered Name Row
     const title = document.createElement('h3');
-    title.className = 'overlay-title';
+    title.className = 'overlay-title bestiary-dossier-title';
     title.textContent = !discovered
       ? entry.isBoss
         ? t('bestiary.unknownBossTitle')
@@ -2141,35 +2131,48 @@ export class UIController {
         ? t(`boss.${entry.id}.label`)
         : t(`enemy.${entry.id}`);
 
+    // 3. Fixed-height vertically centered Description Box (zero height jump 1-line vs 3-line!)
     const desc = document.createElement('p');
-    desc.className = 'confirm-warning';
+    desc.className = 'bestiary-dossier-desc';
     desc.textContent = !discovered
       ? t('bestiary.unknownDesc')
       : entry.isBoss
         ? t(`boss.${entry.id}.subtitle`)
         : t(`enemy.tip.${entry.id}`);
 
-    box.append(stage, title, desc);
+    // 4. Fixed-position 3-column Stat Bar (always rendered at identical Y for every entry)
+    const statRow = document.createElement('div');
+    statRow.className = 'bestiary-stat-row';
 
-    if (discovered && entry.def) {
-      const statRow = document.createElement('div');
-      statRow.className = 'bestiary-stat-row';
-      const hpPill = document.createElement('span');
-      hpPill.textContent = `HP ${entry.def.hp}`;
-      const wallPill = document.createElement('span');
-      wallPill.textContent = `${t('bestiary.statWall')} ${Math.round(entry.def.wallDamage * 10) / 10}`;
-      const killPill = document.createElement('span');
-      killPill.textContent = t('bestiary.killsCount', { count: kills });
-      statRow.append(hpPill, wallPill, killPill);
-      box.appendChild(statRow);
-    }
+    const hpPill = document.createElement('span');
+    hpPill.textContent = discovered && entry.def ? `HP ${entry.def.hp}` : 'HP ?';
+
+    const wallPill = document.createElement('span');
+    wallPill.textContent =
+      discovered && entry.def
+        ? `${t('bestiary.statWall')} ${Math.round(entry.def.wallDamage * 10) / 10}`
+        : `${t('bestiary.statWall')} ?`;
+
+    const killPill = document.createElement('span');
+    killPill.textContent = discovered
+      ? t('bestiary.killsCount', { count: kills })
+      : t('bestiary.killsCount', { count: '?' });
+
+    statRow.append(hpPill, wallPill, killPill);
+    box.append(stage, title, desc, statRow);
 
     this.cardInspectStage.appendChild(box);
+    this.cardInspectOverlay.querySelector('.inspect-modal-shell')?.classList.add('is-bestiary');
     this.cardInspectMeta.classList.add('hidden');
     this.cardInspectOverlay.classList.remove('hidden');
+
+    // Mount dedicated 3-frame Ping-Pong / Boss-fallback detail renderer
+    this.bestiaryDetail.mount(canvas, entry, discovered);
   }
 
   openCardInspect(card, state) {
+    this.bestiaryDetail.stop();
+    this.cardInspectOverlay.querySelector('.inspect-modal-shell')?.classList.remove('is-bestiary');
     this.cardInspectStage.innerHTML = '';
     const poolUnlocked = state.collection.isPoolUnlocked(card.id);
     const picked = state.collection.isDiscovered(card.id);
@@ -2232,7 +2235,7 @@ export class UIController {
   }
 
   closeCardInspect() {
-    this.bestiaryInspectTarget = null;
+    this.bestiaryDetail.stop();
     this.cardInspectOverlay.classList.add('hidden');
   }
 
